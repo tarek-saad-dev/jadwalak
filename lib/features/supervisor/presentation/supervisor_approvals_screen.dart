@@ -91,11 +91,43 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
                         ),
                         if (affectedShifts.isNotEmpty) ...[
                           const SizedBox(height: 8),
-                          const StatusBadge(
-                            label: 'تنبيه أثر التغطية: إعفاء الموظف سيترك خانة شاغرة — يُنصح باختيار بديل',
-                            tone: SemanticTone.warning,
-                            icon: Icons.warning_amber_rounded,
-                            compact: true,
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xFF3A280A)
+                                  : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 16,
+                                  color: Color(0xFFD97706),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'تنبيه أثر التغطية: إعفاء الموظف سيترك خانة شاغرة — يُنصح باختيار بديل.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? const Color(0xFFFBBF24)
+                                          : const Color(0xFF92400E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                         const SizedBox(height: 14),
@@ -205,9 +237,35 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                '${req?.name ?? ''} ⇄ ${peer?.name ?? ''}',
-                                style: Theme.of(context).textTheme.titleMedium,
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      req?.name ?? '',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 6),
+                                    child: Icon(
+                                      Icons.swap_horiz_rounded,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      peer?.name ?? '',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             StatusBadge(

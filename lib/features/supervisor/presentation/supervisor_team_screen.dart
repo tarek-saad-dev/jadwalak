@@ -411,13 +411,15 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
           LayoutBuilder(
             builder: (context, constraints) {
               final cols = constraints.maxWidth >= 820 ? 3 : 2;
-              return GridView.count(
-                crossAxisCount: cols,
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: constraints.maxWidth >= 820 ? 148 : 156,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.5,
                 children: [
                   MetricCard(
                     title: 'قوة الفريق النشطة',

@@ -147,13 +147,15 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                   : constraints.maxWidth >= 560
                       ? 2
                       : 2;
-              return GridView.count(
-                crossAxisCount: cols,
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: constraints.maxWidth >= 900 ? 148 : 156,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: constraints.maxWidth >= 900 ? 1.55 : 1.35,
                 children: [
                   MetricCard(
                     title: 'عجز التغطية اليوم',
