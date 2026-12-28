@@ -694,8 +694,8 @@ class _HeroDayBox extends StatelessWidget {
                 ),
                 if (isWork)
                   const Icon(
-                    Icons.arrow_back_ios_new_rounded,
-                    size: 13,
+                    Icons.chevron_left_rounded,
+                    size: 18,
                     color: Colors.white70,
                   ),
               ],

@@ -160,7 +160,7 @@ class _AdminConsoleScreenState extends ConsumerState<AdminConsoleScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionHeader(
-            title: 'مصفوفة الأدوار والصلاحيات (Section 04)',
+            title: 'مصفوفة الأدوار والصلاحيات',
             subtitle: 'لا يعتمد أي دور طلبه الشخصي — تُطبّق الصلاحيات على مستوى القواعد',
           ),
           const SizedBox(height: 12),
@@ -264,7 +264,7 @@ class _AdminConsoleScreenState extends ConsumerState<AdminConsoleScreen> {
           }),
           const SizedBox(height: 20),
           const SectionHeader(
-            title: 'قوالب الورديات الأربعة (Section 05)',
+            title: 'قوالب الورديات الأربعة',
             subtitle: 'تغيير القالب لا يعيد كتابة التكليفات التاريخية السابقة',
           ),
           const SizedBox(height: 10),

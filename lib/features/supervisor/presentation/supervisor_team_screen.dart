@@ -374,7 +374,7 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'التقارير ومؤشرات المصالحة (Section 12)',
+            title: 'التقارير ومؤشرات المصالحة',
             subtitle: 'أرقام دقيقة مفصولة بين المخطط والحضور والراحة والإجازات',
             trailing: FilledButton.icon(
               onPressed: () {

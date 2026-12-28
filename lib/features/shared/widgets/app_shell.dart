@@ -542,11 +542,20 @@ class AppShell extends ConsumerWidget {
       );
     }
 
-    // Mobile (< 720px): Bottom NavigationBar
+    // Mobile (< 720px): Bottom NavigationBar (keep Admin Console accessible for Admins)
     final mobileDestinations = destinations.length > 5
-        ? destinations.take(5).toList()
+        ? [
+            destinations[0],
+            destinations[1],
+            destinations[2],
+            destinations[3],
+            destinations.last,
+          ]
         : destinations;
-    final mobileIndex = safeIndex < mobileDestinations.length ? safeIndex : 0;
+    final mobileIdxRaw = mobileDestinations.indexWhere(
+      (d) => currentRoute.startsWith(d.route),
+    );
+    final mobileIndex = mobileIdxRaw >= 0 ? mobileIdxRaw : 0;
 
     return Scaffold(
       appBar: appBar,
