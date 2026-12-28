@@ -17,8 +17,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _phoneController = TextEditingController(text: '01012004500');
   final _otpController = TextEditingController(text: '482910');
   bool _otpSent = false;
+  int _otpAttempts = 0;
   UserRole _selectedRole = UserRole.employee;
   String? _error;
+
+  static const String _demoOtp = '482910';
+  static const int _maxAttempts = 3;
 
   @override
   void dispose() {
@@ -36,6 +40,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _error = null;
       _otpSent = true;
+      _otpAttempts = 0;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -45,8 +50,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _verifyOtp() {
-    if (_otpController.text.trim().length != 6) {
-      setState(() => _error = 'يرجى إدخال رمز التحقق المكون من 6 أرقام.');
+    if (_otpAttempts >= _maxAttempts) {
+      setState(
+        () => _error = 'تم تجاوز الحد الأقصى للمحاولات (3). أعد إرسال رمز جديد.',
+      );
+      return;
+    }
+    final code = _otpController.text.trim();
+    if (code.length != 6 || code != _demoOtp) {
+      setState(() {
+        _otpAttempts++;
+        _error =
+            'رمز التحقق غير صحيح (المحاولة $_otpAttempts من $_maxAttempts). الرمز التجريبي: $_demoOtp';
+      });
       return;
     }
     ref.read(sessionProvider.notifier).loginAsRole(_selectedRole);

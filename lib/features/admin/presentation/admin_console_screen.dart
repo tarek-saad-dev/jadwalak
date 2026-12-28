@@ -18,44 +18,50 @@ class _AdminConsoleScreenState extends ConsumerState<AdminConsoleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.sizeOf(context).width < 680;
+    const tabs = <(int id, IconData icon, String label)>[
+      (0, Icons.manage_accounts_rounded, 'المستخدمون'),
+      (1, Icons.security_rounded, 'الأدوار والصلاحيات'),
+      (2, Icons.pool_rounded, 'النقاط والقوالب'),
+      (3, Icons.history_edu_rounded, 'سجل التدقيق'),
+      (4, Icons.tune_rounded, 'إعدادات النظام'),
+    ];
+
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  icon: Icon(Icons.manage_accounts_rounded, size: 17),
-                  label: Text('المستخدمون'),
+          child: isNarrow
+              ? SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: tabs
+                        .map(
+                          (t) => ChoiceChip(
+                            avatar: Icon(t.$2, size: 16),
+                            label: Text(t.$3),
+                            selected: _tab == t.$1,
+                            onSelected: (_) => setState(() => _tab = t.$1),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                )
+              : SegmentedButton<int>(
+                  segments: tabs
+                      .map(
+                        (t) => ButtonSegment(
+                          value: t.$1,
+                          icon: Icon(t.$2, size: 17),
+                          label: Text(t.$3),
+                        ),
+                      )
+                      .toList(),
+                  selected: {_tab},
+                  onSelectionChanged: (s) => setState(() => _tab = s.first),
                 ),
-                ButtonSegment(
-                  value: 1,
-                  icon: Icon(Icons.security_rounded, size: 17),
-                  label: Text('الأدوار والصلاحيات'),
-                ),
-                ButtonSegment(
-                  value: 2,
-                  icon: Icon(Icons.pool_rounded, size: 17),
-                  label: Text('النقاط والقوالب'),
-                ),
-                ButtonSegment(
-                  value: 3,
-                  icon: Icon(Icons.history_edu_rounded, size: 17),
-                  label: Text('سجل التدقيق'),
-                ),
-                ButtonSegment(
-                  value: 4,
-                  icon: Icon(Icons.tune_rounded, size: 17),
-                  label: Text('إعدادات النظام'),
-                ),
-              ],
-              selected: {_tab},
-              onSelectionChanged: (s) => setState(() => _tab = s.first),
-            ),
-          ),
         ),
         Expanded(
           child: switch (_tab) {

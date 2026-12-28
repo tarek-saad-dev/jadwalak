@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../state/jadwalak_providers.dart';
 import '../../features/admin/presentation/admin_console_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/employee/presentation/employee_announcements_screen.dart';
@@ -18,6 +19,12 @@ import '../../features/supervisor/presentation/supervisor_team_screen.dart';
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/supervisor/today',
+    redirect: (context, state) {
+      final isAuthed = ref.read(sessionProvider).isAuthenticated;
+      final isLoggingIn = state.uri.path == '/login';
+      if (!isAuthed && !isLoggingIn) return '/login';
+      return null;
+    },
     routes: [
       GoRoute(
         path: '/login',
@@ -40,7 +47,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/employee/leaves',
-            builder: (context, state) => const EmployeeLeavesScreen(),
+            builder: (context, state) => EmployeeLeavesScreen(
+              initialDateKey: state.uri.queryParameters['date'],
+            ),
           ),
           GoRoute(
             path: '/employee/announcements',

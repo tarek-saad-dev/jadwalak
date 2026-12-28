@@ -388,8 +388,9 @@ class _EmployeeScheduleScreenState
                                   label: const Text('طلب تبديل'),
                                 ),
                                 OutlinedButton.icon(
-                                  onPressed: () =>
-                                      context.go('/employee/leaves'),
+                                  onPressed: () => context.go(
+                                    '/employee/leaves?date=${ArabicFormatters.dateKey(shift.workDate)}',
+                                  ),
                                   icon: const Icon(
                                     Icons.event_available_rounded,
                                     size: 17,
@@ -521,11 +522,14 @@ class _EmployeeScheduleScreenState
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () {
+                      final supervisor = snapshot.employees
+                          .where((e) => e.role == UserRole.supervisor && e.isActive)
+                          .firstOrNull;
                       Navigator.pop(ctx);
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            'جاري الاتصال بالمشرف المعيّن (تامر سامي النجار — ${snapshot.settings.supervisorContactPhone})',
+                            'جاري الاتصال بالمشرف المعيّن (${supervisor?.name ?? 'المشرف'} — ${snapshot.settings.supervisorContactPhone})',
                           ),
                         ),
                       );

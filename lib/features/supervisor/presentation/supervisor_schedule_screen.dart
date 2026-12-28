@@ -24,37 +24,54 @@ class _SupervisorScheduleScreenState
 
   @override
   Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    const tabs = <(int id, IconData icon, String label)>[
+      (0, Icons.calendar_view_week_rounded, 'الجدول (15 يومًا)'),
+      (1, Icons.chair_alt_rounded, 'حصص الإجازات'),
+      (2, Icons.table_view_rounded, 'استيراد Excel'),
+    ];
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 0,
-                      icon: Icon(Icons.calendar_view_week_rounded, size: 17),
-                      label: Text('الجدول (15 يومًا)'),
-                    ),
-                    ButtonSegment(
-                      value: 1,
-                      icon: Icon(Icons.chair_alt_rounded, size: 17),
-                      label: Text('حصص الإجازات'),
-                    ),
-                    ButtonSegment(
-                      value: 2,
-                      icon: Icon(Icons.table_view_rounded, size: 17),
-                      label: Text('استيراد Excel'),
+          child: isNarrow
+              ? SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: tabs
+                        .map(
+                          (t) => ChoiceChip(
+                            avatar: Icon(t.$2, size: 16),
+                            label: Text(t.$3),
+                            selected: _subTab == t.$1,
+                            onSelected: (_) => setState(() => _subTab = t.$1),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                )
+              : Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<int>(
+                        segments: tabs
+                            .map(
+                              (t) => ButtonSegment(
+                                value: t.$1,
+                                icon: Icon(t.$2, size: 17),
+                                label: Text(t.$3),
+                              ),
+                            )
+                            .toList(),
+                        selected: {_subTab},
+                        onSelectionChanged: (s) =>
+                            setState(() => _subTab = s.first),
+                      ),
                     ),
                   ],
-                  selected: {_subTab},
-                  onSelectionChanged: (s) => setState(() => _subTab = s.first),
                 ),
-              ),
-            ],
-          ),
         ),
         Expanded(
           child: switch (_subTab) {

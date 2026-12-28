@@ -8,7 +8,9 @@ import '../../shared/widgets/common_widgets.dart';
 
 /// Employee Tab 3 — الإجازات (Submit normal/emergency leave with 48h rule & live quota seat check).
 class EmployeeLeavesScreen extends ConsumerStatefulWidget {
-  const EmployeeLeavesScreen({super.key});
+  const EmployeeLeavesScreen({super.key, this.initialDateKey});
+
+  final String? initialDateKey;
 
   @override
   ConsumerState<EmployeeLeavesScreen> createState() =>
@@ -18,6 +20,17 @@ class EmployeeLeavesScreen extends ConsumerStatefulWidget {
 class _EmployeeLeavesScreenState extends ConsumerState<EmployeeLeavesScreen> {
   DateTime? _selectedWorkDay;
   final _reasonController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialDateKey != null) {
+      final parsed = DateTime.tryParse(widget.initialDateKey!);
+      if (parsed != null) {
+        _selectedWorkDay = ArabicFormatters.dateOnly(parsed);
+      }
+    }
+  }
 
   @override
   void dispose() {

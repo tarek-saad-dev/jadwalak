@@ -590,6 +590,21 @@ class MockJadwalakRepository implements JadwalakRepository {
 
     final aShift = _assignments[aIdx];
     final bShift = _assignments[bIdx];
+    final now = DateTime.now();
+    // Rule 19: Expire if swap deadline passed or either shift already started
+    if (now.isAfter(swap.expiresAt) ||
+        !aShift.start.isAfter(now) ||
+        !bShift.start.isAfter(now)) {
+      _swapRequests[idx] = swap.copyWith(
+        status: SwapRequestStatus.expired,
+        note: 'انتهى الطلب لأن أحد التكليفين قد بدأ أو انتهت مهلة الـ 24 ساعة',
+      );
+      _lastSyncedAt = now;
+      return const ActionResult(
+        success: false,
+        message: 'انتهى الطلب لبدء الشفت أو انتهاء المهلة — تم رفض القرار المتأخر.',
+      );
+    }
     final requester = _findEmployee(swap.requesterId)!;
     final peer = _findEmployee(swap.peerId)!;
 
@@ -860,6 +875,33 @@ class MockJadwalakRepository implements JadwalakRepository {
         message: 'الفترة مقفلة بالفعل ولا يمكن تعديلها.',
       );
     }
+    // Rule 05 / د٨: Block publishing if planned coverage deficit exists
+    if (newStatus == PeriodStatus.published && _settings.blockPublishOnDeficit) {
+      final empById = {for (final e in _employees) e.id: e};
+      final today = ArabicFormatters.dateOnly(DateTime.now());
+      final todayWindows = _coverageWindows
+          .where((w) => ArabicFormatters.isSameDay(w.start, today))
+          .toList();
+      var plannedDeficitMins = 0;
+      for (final loc in _locations.where((l) => l.isActive)) {
+        final rep = SchedulingEngine.computeLocationCoverage(
+          locationId: loc.id,
+          date: today,
+          windows: todayWindows,
+          assignments: _assignments,
+          employeesById: empById,
+          countAbsentAsUncovered: false, // Planned schedule check
+        );
+        plannedDeficitMins += rep.totalDeficitPersonMinutes;
+      }
+      if (plannedDeficitMins > 0) {
+        return ActionResult(
+          success: false,
+          message:
+              'ممنوع النشر حسب سياسة د٨: يوجد $plannedDeficitMins دقيقة عجز مخطط اليوم. عالج العجز أولًا أو عطّل القيد من إعدادات النظام.',
+        );
+      }
+    }
     final actor = _findEmployee(actorId);
     _period = _period.copyWith(
       status: newStatus,
@@ -1016,6 +1058,19 @@ class MockJadwalakRepository implements JadwalakRepository {
       defaultRequiredPerShift: requiredPerShift,
       isActive: isActive,
     );
+    // Sync coverage windows for this location so live coverage recalculates immediately
+    _coverageWindows = _coverageWindows.map((w) {
+      if (w.locationId != locationId) return w;
+      final isLate = w.start.hour >= 21;
+      return CoverageWindow(
+        id: w.id,
+        locationId: w.locationId,
+        start: w.start,
+        end: w.end,
+        requiredCount: isLate ? 1 : requiredPerShift,
+        isExplicitlyClosed: !isActive,
+      );
+    }).toList();
     _logAudit(
       actorId: adminId,
       action: 'تحديث إعدادات نقطة',
