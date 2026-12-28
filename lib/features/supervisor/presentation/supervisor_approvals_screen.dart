@@ -1,0 +1,371 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/domain/models.dart';
+import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/jadwalak_providers.dart';
+import '../../../core/utils/arabic_formatters.dart';
+import '../../shared/widgets/common_widgets.dart';
+
+/// Supervisor Entry 3 — مركز الموافقات (Leave & Swap Approvals with Coverage Impact Preview).
+class SupervisorApprovalsScreen extends ConsumerWidget {
+  const SupervisorApprovalsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(jadwalakProvider);
+    final empById = {for (final e in snapshot.employees) e.id: e};
+    final locById = {for (final l in snapshot.locations) l.id: l};
+    final asgById = {for (final a in snapshot.assignments) a.id: a};
+
+    final pendingLeaves = snapshot.leaveRequests
+        .where((l) => l.status == LeaveRequestStatus.pending)
+        .toList();
+    final pendingSwaps = snapshot.swapRequests
+        .where((s) => s.status == SwapRequestStatus.awaitingSupervisor)
+        .toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(
+            title: 'طلبات الإجازة المعلّقة',
+            subtitle: 'يعرض النظام أثر الموافقة على التغطية ويتيح اختيار بديل قبل التأكيد',
+          ),
+          const SizedBox(height: 10),
+          if (pendingLeaves.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.task_alt_rounded,
+              title: 'لا توجد طلبات إجازة معلّقة',
+              message: 'تمت مراجعة جميع طلبات الإجازة الحالية.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...pendingLeaves.map((lv) {
+              final emp = empById[lv.employeeId];
+              final affectedShifts = snapshot.assignments
+                  .where(
+                    (a) =>
+                        a.employeeId == lv.employeeId &&
+                        ArabicFormatters.isSameDay(a.workDate, lv.date) &&
+                        a.entryType == DayEntryType.work,
+                  )
+                  .toList();
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${emp?.name ?? lv.employeeId} • ${lv.type.arabicLabel}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: ArabicFormatters.shortDate(lv.date),
+                              tone: lv.type == LeaveType.emergency
+                                  ? SemanticTone.danger
+                                  : SemanticTone.warning,
+                              icon: Icons.event_rounded,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (lv.reason != null)
+                          Text(
+                            'السبب: ${lv.reason}',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'التكليفات المتأثرة: ${affectedShifts.isEmpty ? 'لا يوجد' : affectedShifts.map((s) => '${locById[s.locationId]?.name} (${ArabicFormatters.timeRange(s.start, s.end)})').join(' ، ')}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (affectedShifts.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          const StatusBadge(
+                            label: 'تنبيه أثر التغطية: إعفاء الموظف سيترك خانة شاغرة — يُنصح باختيار بديل',
+                            tone: SemanticTone.warning,
+                            icon: Icons.warning_amber_rounded,
+                            compact: true,
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () {
+                                if (affectedShifts.isNotEmpty) {
+                                  _openApproveWithReplacement(
+                                    context,
+                                    ref,
+                                    lv,
+                                    affectedShifts.first,
+                                  );
+                                } else {
+                                  final res = ref
+                                      .read(jadwalakProvider.notifier)
+                                      .decideLeave(
+                                        requestId: lv.id,
+                                        approve: true,
+                                      );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(res.message)),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.check_rounded, size: 18),
+                              label: Text(
+                                affectedShifts.isNotEmpty
+                                    ? 'اختيار بديل والاعتماد'
+                                    : 'اعتماد الإجازة',
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                final res = ref
+                                    .read(jadwalakProvider.notifier)
+                                    .decideLeave(
+                                      requestId: lv.id,
+                                      approve: false,
+                                      note: 'تم الرفض للحفاظ على التغطية التشغيلية',
+                                    );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(res.message)),
+                                );
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              label: const Text('رفض وتحرير المقعد'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+
+          const SizedBox(height: 22),
+          const SectionHeader(
+            title: 'طلبات التبديل الجاهزة للاعتماد',
+            subtitle: 'وافق الزميل بالفعل — المراجعة النهائية مع محاكاة التداخل والأهلية',
+          ),
+          const SizedBox(height: 10),
+          if (pendingSwaps.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.swap_horiz_rounded,
+              title: 'لا توجد طلبات تبديل بانتظار المشرف',
+              message: 'ستظهر الطلبات هنا فور موافقة الزميل.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...pendingSwaps.map((sw) {
+              final req = empById[sw.requesterId];
+              final peer = empById[sw.peerId];
+              final reqShift = asgById[sw.requesterAssignmentId];
+              final peerShift = asgById[sw.peerAssignmentId];
+              final sim = (req != null &&
+                      peer != null &&
+                      reqShift != null &&
+                      peerShift != null)
+                  ? SchedulingEngine.simulateSwap(
+                      requesterShift: reqShift,
+                      peerShift: peerShift,
+                      requester: req,
+                      peer: peer,
+                      allAssignments: snapshot.assignments,
+                      openSwaps: snapshot.swapRequests
+                          .where((s) => s.id != sw.id)
+                          .toList(),
+                    )
+                  : const SwapSimulationResult(
+                      isValid: false,
+                      reason: 'بيانات التكليف غير مكتملة',
+                    );
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${req?.name ?? ''} ⇄ ${peer?.name ?? ''}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: ArabicFormatters.shortDate(sw.workDate),
+                              tone: SemanticTone.info,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (reqShift != null && peerShift != null) ...[
+                          Text(
+                            '${req?.name}: ${locById[reqShift.locationId]?.name} (${ArabicFormatters.timeRange(reqShift.start, reqShift.end)}) → ${locById[peerShift.locationId]?.name} (${ArabicFormatters.timeRange(peerShift.start, peerShift.end)})',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                        StatusBadge(
+                          label: sim.reason,
+                          tone: sim.isValid
+                              ? SemanticTone.success
+                              : SemanticTone.danger,
+                          icon: sim.isValid
+                              ? Icons.verified_rounded
+                              : Icons.error_outline_rounded,
+                          compact: true,
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: sim.isValid
+                                    ? () {
+                                        final res = ref
+                                            .read(jadwalakProvider.notifier)
+                                            .decideSwapAsSupervisor(
+                                              swapId: sw.id,
+                                              approve: true,
+                                            );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(content: Text(res.message)),
+                                        );
+                                      }
+                                    : null,
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: const Text('اعتماد التبديل'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  final res = ref
+                                      .read(jadwalakProvider.notifier)
+                                      .decideSwapAsSupervisor(
+                                        swapId: sw.id,
+                                        approve: false,
+                                      );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(res.message)),
+                                  );
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                label: const Text('رفض'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  void _openApproveWithReplacement(
+    BuildContext context,
+    WidgetRef ref,
+    LeaveRequest lv,
+    ShiftAssignment affected,
+  ) {
+    final snapshot = ref.read(jadwalakProvider);
+    final candidates = SchedulingEngine.evaluateReplacementCandidates(
+      locationId: affected.locationId,
+      start: affected.start,
+      end: affected.end,
+      allEmployees: snapshot.employees,
+      allAssignments: snapshot.assignments,
+    ).where((c) => c.available && c.employee.id != lv.employeeId).toList();
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('اختيار بديل لتغطية الإجازة'),
+        content: SizedBox(
+          width: 420,
+          child: candidates.isEmpty
+              ? const Text(
+                  'لا يوجد بديل متاح حاليًا — يمكنك الاعتماد بدون بديل أو الرفض.',
+                )
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: candidates.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (itemCtx, idx) {
+                    final c = candidates[idx];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(c.employee.name),
+                      subtitle: Text('${c.employee.code} • ${c.statusNote}'),
+                      trailing: FilledButton(
+                        onPressed: () {
+                          final res = ref
+                              .read(jadwalakProvider.notifier)
+                              .decideLeave(
+                                requestId: lv.id,
+                                approve: true,
+                                replacementEmployeeId: c.employee.id,
+                                note: 'تم الاعتماد مع تعيين البديل ${c.employee.name}',
+                              );
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.message)),
+                          );
+                        },
+                        child: const Text('تعيين واعتماد'),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          OutlinedButton(
+            onPressed: () {
+              final res = ref.read(jadwalakProvider.notifier).decideLeave(
+                    requestId: lv.id,
+                    approve: true,
+                    note: 'اعتماد استثنائي دون بديل فوري',
+                  );
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(res.message)),
+              );
+            },
+            child: const Text('اعتماد بدون بديل'),
+          ),
+        ],
+      ),
+    );
+  }
+}
