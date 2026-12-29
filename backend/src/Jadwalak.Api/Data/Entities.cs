@@ -242,6 +242,8 @@ public sealed class Notification
     public Guid? SwapId { get; set; }
     public Guid? PeriodId { get; set; }
     public Guid? LeaveId { get; set; }
+    public Guid? IncidentId { get; set; }
+    public Guid? AnnouncementId { get; set; }
     public string? TitleAr { get; set; }
     public string? BodyAr { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -326,6 +328,103 @@ public sealed class LeaveRequestEvent
     public long Version { get; set; }
     public string? Reason { get; set; }
     public DateTimeOffset At { get; set; }
+}
+
+public sealed class AttendanceRecord
+{
+    public Guid IntervalId { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid AssignmentId { get; set; }
+    public Guid EmployeeId { get; set; }
+    public Guid LocationId { get; set; }
+    public DateOnly WorkDate { get; set; }
+    /// <summary>unrecorded | present | absent | sick</summary>
+    public string Status { get; set; } = "unrecorded";
+    public DateTimeOffset? EffectiveAt { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
+    public Guid RecordedByAccountId { get; set; }
+    public string? PrivateNote { get; set; }
+    public long Version { get; set; } = 1;
+}
+
+public sealed class AttendanceEvent
+{
+    public Guid Id { get; set; }
+    public Guid IntervalId { get; set; }
+    public Guid FacilityId { get; set; }
+    public string Status { get; set; } = "unrecorded";
+    public DateTimeOffset? EffectiveAt { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
+    public Guid ActorAccountId { get; set; }
+    public long Version { get; set; }
+    public bool IsCorrection { get; set; }
+    public Guid? CorrectsEventId { get; set; }
+    public string? Reason { get; set; }
+}
+
+public sealed class DeficitIncident
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid LocationId { get; set; }
+    public DateOnly WorkDate { get; set; }
+    public Guid SourceIntervalId { get; set; }
+    public Guid SourceAssignmentId { get; set; }
+    public DateTimeOffset GapStartAt { get; set; }
+    public DateTimeOffset GapEndAt { get; set; }
+    public int RequiredCount { get; set; }
+    /// <summary>open | awaiting_replacement | covered | ended_with_deficit</summary>
+    public string Status { get; set; } = "open";
+    public Guid? ReplacementEmployeeId { get; set; }
+    public Guid? ReplacementIntervalId { get; set; }
+    public DateTimeOffset? ReplacementAssignedAt { get; set; }
+    public DateTimeOffset? ReplacementArrivedAt { get; set; }
+    public DateTimeOffset? EscalatedAt { get; set; }
+    public Guid? EscalatedByAccountId { get; set; }
+    public string? EscalationNote { get; set; }
+    public int ActualDeficitMinutes { get; set; }
+    public long Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class IncidentEvent
+{
+    public Guid Id { get; set; }
+    public Guid IncidentId { get; set; }
+    public string EventType { get; set; } = string.Empty;
+    public Guid? ActorAccountId { get; set; }
+    public long Version { get; set; }
+    public string? DetailsJson { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+public sealed class Announcement
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string? Title { get; set; }
+    public string Body { get; set; } = string.Empty;
+    /// <summary>normal | important | urgent</summary>
+    public string Priority { get; set; } = "normal";
+    /// <summary>all_in_scope | location_date | shift_date | specific_accounts | present_now | assigned_now</summary>
+    public string AudienceType { get; set; } = "all_in_scope";
+    public string AudienceFilterJson { get; set; } = "{}";
+    public string AudienceHash { get; set; } = string.Empty;
+    public Guid? ParentAnnouncementId { get; set; }
+    public bool IsPinned { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+    public Guid CreatedByAccountId { get; set; }
+    public long Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class AnnouncementRecipient
+{
+    public Guid AnnouncementId { get; set; }
+    public Guid RecipientAccountId { get; set; }
+    public DateTimeOffset DeliveredAt { get; set; }
+    public DateTimeOffset? FirstReadAt { get; set; }
 }
 
 public sealed class OutboxEvent

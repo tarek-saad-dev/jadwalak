@@ -11,12 +11,14 @@ public static class B1SchemaMigrator
     public const string Migration001Id = "0001_b1_initial_schema";
     public const string Migration002Id = "0002_b2_management_schema";
     public const string Migration003Id = "0003_b3_leaves_quotas_schema";
+    public const string Migration004Id = "0004_b4_attendance_announcements_schema";
 
     public static async Task ApplyMigrationsAsync(JadwalakDbContext db, CancellationToken ct = default)
     {
         await ApplyMigration001OnlyAsync(db, ct);
         await ApplyMigration002Async(db, ct);
         await ApplyMigration003Async(db, ct);
+        await ApplyMigration004Async(db, ct);
     }
 
     public static async Task ApplyMigration001OnlyAsync(JadwalakDbContext db, CancellationToken ct = default)
@@ -472,6 +474,131 @@ public static class B1SchemaMigrator
                 ADD COLUMN IF NOT EXISTS leave_id UUID REFERENCES leave_request(id) ON DELETE RESTRICT;
 
             INSERT INTO schema_migrations(id) VALUES ('0003_b3_leaves_quotas_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    public static async Task ApplyMigration004Async(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0004_b4_attendance_announcements_schema'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS attendance_record (
+                interval_id UUID PRIMARY KEY REFERENCES employee_interval(id) ON DELETE RESTRICT,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                assignment_id UUID NOT NULL REFERENCES assignment(id) ON DELETE RESTRICT,
+                employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                work_date DATE NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('unrecorded','present','absent','sick')),
+                effective_at TIMESTAMPTZ,
+                recorded_at TIMESTAMPTZ NOT NULL,
+                recorded_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                private_note TEXT,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1)
+            );
+            CREATE INDEX IF NOT EXISTS idx_attendance_fac_date_loc
+                ON attendance_record(facility_id, work_date, location_id);
+
+            CREATE TABLE IF NOT EXISTS attendance_event (
+                id UUID PRIMARY KEY,
+                interval_id UUID NOT NULL REFERENCES employee_interval(id) ON DELETE RESTRICT,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                status TEXT NOT NULL CHECK (status IN ('unrecorded','present','absent','sick')),
+                effective_at TIMESTAMPTZ,
+                recorded_at TIMESTAMPTZ NOT NULL,
+                actor_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                version BIGINT NOT NULL,
+                is_correction BOOLEAN NOT NULL DEFAULT FALSE,
+                corrects_event_id UUID REFERENCES attendance_event(id) ON DELETE RESTRICT,
+                reason TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_attendance_event_interval
+                ON attendance_event(interval_id, recorded_at DESC);
+
+            CREATE TABLE IF NOT EXISTS deficit_incident (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                work_date DATE NOT NULL,
+                source_interval_id UUID NOT NULL REFERENCES employee_interval(id) ON DELETE RESTRICT,
+                source_assignment_id UUID NOT NULL REFERENCES assignment(id) ON DELETE RESTRICT,
+                gap_start_at TIMESTAMPTZ NOT NULL,
+                gap_end_at TIMESTAMPTZ NOT NULL,
+                required_count INT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('open','awaiting_replacement','covered','ended_with_deficit')),
+                replacement_employee_id UUID REFERENCES employee(id) ON DELETE RESTRICT,
+                replacement_interval_id UUID REFERENCES employee_interval(id) ON DELETE RESTRICT,
+                replacement_assigned_at TIMESTAMPTZ,
+                replacement_arrived_at TIMESTAMPTZ,
+                escalated_at TIMESTAMPTZ,
+                escalated_by_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                escalation_note TEXT,
+                actual_deficit_minutes INT NOT NULL DEFAULT 0,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                CHECK (gap_end_at > gap_start_at)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_deficit_incident_active_source
+                ON deficit_incident(source_interval_id)
+                WHERE status IN ('open', 'awaiting_replacement');
+            CREATE INDEX IF NOT EXISTS idx_deficit_incident_fac_status_date
+                ON deficit_incident(facility_id, status, work_date);
+
+            CREATE TABLE IF NOT EXISTS incident_event (
+                id UUID PRIMARY KEY,
+                incident_id UUID NOT NULL REFERENCES deficit_incident(id) ON DELETE RESTRICT,
+                event_type TEXT NOT NULL,
+                actor_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                version BIGINT NOT NULL,
+                details_json TEXT,
+                at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS announcement (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                title TEXT,
+                body TEXT NOT NULL,
+                priority TEXT NOT NULL CHECK (priority IN ('normal','important','urgent')),
+                audience_type TEXT NOT NULL CHECK (audience_type IN (
+                    'all_in_scope','location_date','shift_date','specific_accounts','present_now','assigned_now'
+                )),
+                audience_filter_json TEXT NOT NULL,
+                audience_hash TEXT NOT NULL,
+                parent_announcement_id UUID REFERENCES announcement(id) ON DELETE RESTRICT,
+                is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+                archived_at TIMESTAMPTZ,
+                created_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_announcement_fac_created
+                ON announcement(facility_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS announcement_recipient (
+                announcement_id UUID NOT NULL REFERENCES announcement(id) ON DELETE RESTRICT,
+                recipient_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                delivered_at TIMESTAMPTZ NOT NULL,
+                first_read_at TIMESTAMPTZ,
+                PRIMARY KEY (announcement_id, recipient_account_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_announcement_recipient_inbox
+                ON announcement_recipient(recipient_account_id, delivered_at DESC);
+
+            ALTER TABLE notification
+                ADD COLUMN IF NOT EXISTS incident_id UUID REFERENCES deficit_incident(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS announcement_id UUID REFERENCES announcement(id) ON DELETE RESTRICT;
+
+            INSERT INTO schema_migrations(id) VALUES ('0004_b4_attendance_announcements_schema');
             """, ct);
 
         await tx.CommitAsync(ct);

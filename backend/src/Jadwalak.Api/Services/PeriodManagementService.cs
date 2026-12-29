@@ -1185,6 +1185,14 @@ public sealed class PeriodManagementService(
                                    l.WorkDate >= period.StartDate && l.WorkDate <= period.EndDate, ct);
                 if (openLeaves)
                     throw new ApiProblemException(409, "OPEN_REQUESTS_EXIST", "توجد طلبات إجازة معلّقة يجب تسويتها قبل إقفال الفترة.");
+
+                var activeIncidents = await db.DeficitIncidents.AsNoTracking()
+                    .AnyAsync(i => i.FacilityId == actor.FacilityId &&
+                                   (i.Status == "open" || i.Status == "awaiting_replacement") &&
+                                   i.WorkDate >= period.StartDate && i.WorkDate <= period.EndDate &&
+                                   i.GapEndAt > now, ct);
+                if (activeIncidents)
+                    throw new ApiProblemException(409, "ACTIVE_INCIDENTS_EXIST", "توجد حوادث عجز جارية تحتاج متابعة قبل إقفال الفترة.");
             }
 
             period.Status = "locked";

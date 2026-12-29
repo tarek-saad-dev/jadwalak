@@ -394,8 +394,20 @@ class SupervisorDashboardScreen extends ConsumerWidget {
 
   Widget _buildLiveB1Dashboard(BuildContext context, WidgetRef ref) {
     final b1 = ref.watch(b1LiveProvider);
-    final pendingCount =
+    final pendingSwaps =
         b1.swaps.where((s) => s.status == 'pending_supervisor').length;
+    final pendingLeaves =
+        b1.leaves.where((l) => l['status'] == 'pending').length;
+    final pendingReversals =
+        b1.leaveReversals.where((r) => r['status'] == 'pending').length;
+    final pendingTotal = pendingSwaps + pendingLeaves + pendingReversals;
+    final openIncidents = b1.incidents
+        .where((i) => i['status'] == 'open' || i['status'] == 'awaiting_replacement')
+        .toList();
+    final report = b1.attendanceReport;
+    final presentUnique = (report?['presentUniqueEmployeesCount'] as num?)?.toInt() ?? 0;
+    final totalAssignments = (report?['totalAssignmentsCount'] as num?)?.toInt() ?? b1.roster.length;
+    final locSummaries = (report?['locations'] as List? ?? []).cast<Map<String, dynamic>>();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -420,7 +432,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'لوحة المشرف — خادم B1 الحقيقي (PostgreSQL)',
+                        'لوحة التشغيل اللحظية — خادم B4 الحقيقي (PostgreSQL)',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 19,
@@ -429,7 +441,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'جدول اليوم (${b1.rosterDate}) • تحديث تلقائي عبر /v1/me/revision',
+                        'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف • تحديث تلقائي عبر /v1/me/revision',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.8),
                           fontSize: 12.5,
@@ -439,24 +451,218 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 StatusBadge(
-                  label: pendingCount > 0
-                      ? '$pendingCount تبديل بانتظار الاعتماد'
-                      : 'لا توجد طلبات معلّقة',
-                  tone: pendingCount > 0
-                      ? SemanticTone.warning
-                      : SemanticTone.success,
+                  label: openIncidents.isNotEmpty
+                      ? '${openIncidents.length} حادث عجز نشط'
+                      : pendingTotal > 0
+                          ? '$pendingTotal طلب بانتظار الاعتماد'
+                          : 'التشغيل مستقر',
+                  tone: openIncidents.isNotEmpty
+                      ? SemanticTone.danger
+                      : pendingTotal > 0
+                          ? SemanticTone.warning
+                          : SemanticTone.success,
                 ),
               ],
             ),
           ),
           const SizedBox(height: 16),
+
+          // Live B4 Deficit Incidents Section
+          SectionHeader(
+            title: 'حوادث العجز التشغيلية (B4 • ${b1.incidents.length})',
+            subtitle: 'لا يختفي العجز قبل تسجيل وصول البديل • إسناد البديل أو التصعيد الفوري',
+            trailing: OutlinedButton.icon(
+              onPressed: () => context.go('/supervisor/team'),
+              icon: const Icon(Icons.how_to_reg_rounded, size: 17),
+              label: const Text('سجل الحضور'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (b1.incidents.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.verified_rounded,
+              title: 'لا توجد حوادث عجز مفتوحة في هذا اليوم',
+              message: 'سيظهر أي عجز فوري ناتج عن غياب أو مرضي أثناء الشفت هنا تلقائيًا.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...b1.incidents.map((inc) {
+              final incId = inc['id'] as String;
+              final status = inc['status'] as String? ?? 'open';
+              final ver = (inc['version'] as num?)?.toInt() ?? 1;
+              final expMin = (inc['expectedRemainingDeficitMinutes'] as num?)?.toInt() ?? 0;
+              final actMin = (inc['actualDeficitMinutes'] as num?)?.toInt() ?? 0;
+              final repName = inc['replacementEmployeeName'] as String?;
+              final repIntervalId = inc['replacementIntervalId'] as String?;
+              final statusLabel = switch (status) {
+                'open' => 'عجز مفتوح',
+                'awaiting_replacement' => 'بانتظار حضور البديل',
+                'covered' => 'مغطى',
+                _ => 'انتهى بعجز',
+              };
+              final statusTone = switch (status) {
+                'open' => SemanticTone.danger,
+                'awaiting_replacement' => SemanticTone.warning,
+                'covered' => SemanticTone.success,
+                _ => SemanticTone.neutral,
+              };
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: status == 'open'
+                          ? AppColors.danger
+                          : status == 'awaiting_replacement'
+                              ? AppColors.warning
+                              : AppColors.success,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'نقطة ${inc['locationName']} (${inc['workDate']})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: statusLabel,
+                              tone: statusTone,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'العجز المتوقع: $expMin دقيقة عجز لمنقذ • العجز الفعلي المسجل: $actMin دقيقة${repName != null ? ' • البديل: $repName' : ''}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (status == 'open')
+                              FilledButton.icon(
+                                onPressed: b1.isOffline
+                                    ? null
+                                    : () => _openLiveIncidentAssignSheet(context, ref, inc),
+                                icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                                label: const Text('اختيار بديل مؤهل'),
+                              ),
+                            if (status == 'awaiting_replacement' && repIntervalId != null)
+                              FilledButton.icon(
+                                onPressed: b1.isOffline
+                                    ? null
+                                    : () async {
+                                        final res = await ref
+                                            .read(b1LiveProvider.notifier)
+                                            .recordAttendance(
+                                              intervalId: repIntervalId,
+                                              status: 'present',
+                                            );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                res.error ?? 'تم تأكيد حضور البديل وإغلاق العجز.',
+                                              ),
+                                              backgroundColor: res.error == null ? AppColors.success : AppColors.danger,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                icon: const Icon(Icons.verified_user_rounded, size: 17),
+                                label: const Text('تأكيد حضور البديل'),
+                              ),
+                            if (status == 'open' || status == 'awaiting_replacement')
+                              OutlinedButton.icon(
+                                onPressed: b1.isOffline
+                                    ? null
+                                    : () async {
+                                        final err = await ref
+                                            .read(b1LiveProvider.notifier)
+                                            .escalateIncident(
+                                              incidentId: incId,
+                                              expectedVersion: ver,
+                                              note: 'تصعيد فوري من لوحة المشرف',
+                                            );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(
+                                            SnackBar(content: Text(err ?? 'تم تصعيد حادث العجز للمدير.')),
+                                          );
+                                        }
+                                      },
+                                icon: const Icon(Icons.campaign_rounded, size: 17),
+                                label: const Text('تصعيد'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+
+          if (locSummaries.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const SectionHeader(
+              title: 'التغطية الفعلية للنقاط الآن (B4)',
+              subtitle: 'تُفرّق بين الحاضر الفعلي وغير المسجل والغائب والعجز المؤكد',
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: locSummaries.map((loc) {
+                final deficit = (loc['confirmedDeficitCount'] as num?)?.toInt() ?? 0;
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          loc['locationName'] as String? ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'حاضر ${loc['presentUniqueEmployees']} / مطلوب ${loc['requiredCount']} • غير مسجل ${loc['unrecordedCount']} • غائب/مرضي ${loc['absentOrSickCount']}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 6),
+                        StatusBadge(
+                          label: loc['statusSummaryAr'] as String? ?? '',
+                          tone: deficit > 0 ? SemanticTone.danger : SemanticTone.success,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+
+          const SizedBox(height: 20),
           SectionHeader(
             title: 'جدول المجمع في نطاقك (${b1.rosterDate})',
-            subtitle: 'GET /v1/roster — يتحدث تلقائيًا فور اعتماد أي تبديل',
+            subtitle: 'GET /v1/roster — يتحدث تلقائيًا فور اعتماد أي تبديل أو بديل',
             trailing: FilledButton.icon(
               onPressed: () => context.go('/supervisor/approvals'),
               icon: const Icon(Icons.fact_check_rounded, size: 17),
-              label: Text('الموافقات ($pendingCount)'),
+              label: Text('الموافقات ($pendingTotal)'),
             ),
           ),
           const SizedBox(height: 10),
@@ -490,6 +696,78 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openLiveIncidentAssignSheet(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, dynamic> inc,
+  ) async {
+    final incId = inc['id'] as String;
+    final ver = (inc['version'] as num?)?.toInt() ?? 1;
+    final cands = await ref.read(b1LiveProvider.notifier).fetchIncidentCandidates(incId);
+    if (!context.mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('اختيار بديل — ${inc['locationName']}'),
+        content: SizedBox(
+          width: 440,
+          child: cands.isEmpty
+              ? const Text('لا يوجد مرشحون متاحون حاليًا.')
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: cands.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (_, idx) {
+                    final c = cands[idx];
+                    final eligible = c['eligible'] == true;
+                    return ListTile(
+                      dense: true,
+                      enabled: eligible,
+                      title: Text('${c['displayName']} (${c['code']})'),
+                      subtitle: Text(
+                        eligible
+                            ? 'مؤهل ومتاح لتغطية المتبقي'
+                            : (c['ineligibleReasonAr'] as String? ?? 'غير متاح'),
+                        style: TextStyle(
+                          color: eligible ? AppColors.success : AppColors.danger,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: eligible
+                          ? FilledButton(
+                              onPressed: () async {
+                                final err = await ref
+                                    .read(b1LiveProvider.notifier)
+                                    .assignIncidentReplacement(
+                                      incidentId: incId,
+                                      expectedVersion: ver,
+                                      replacementEmployeeId: c['employeeId'] as String,
+                                    );
+                                if (!ctx.mounted) return;
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      err ?? 'تم إسناد البديل — الحالة الآن: بانتظار حضور البديل.',
+                                    ),
+                                    backgroundColor: err == null ? AppColors.warning : AppColors.danger,
+                                  ),
+                                );
+                              },
+                              child: const Text('إسناد'),
+                            )
+                          : null,
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إغلاق')),
         ],
       ),
     );

@@ -356,6 +356,7 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
   Widget _buildLiveB1Approvals(BuildContext context, WidgetRef ref) {
     final b1 = ref.watch(b1LiveProvider);
     final pendingLeaves = b1.leaves.where((l) => l['status'] == 'pending').toList();
+    final pendingReversals = b1.leaveReversals.where((r) => r['status'] == 'pending').toList();
     final pending = b1.swaps.where((s) => s.status == 'pending_supervisor').toList();
 
     return SingleChildScrollView(
@@ -436,6 +437,101 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
                                       }
                                     },
                               icon: const Icon(Icons.close_rounded, size: 18),
+                              label: const Text('رفض'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          const SizedBox(height: 20),
+          SectionHeader(
+            title: 'طلبات العدول عن إجازة معتمدة (B3 • ${pendingReversals.length})',
+            subtitle: 'GET /v1/leave-reversals • قرار صريح من المشرف دون استرداد تلقائي لخانة مشغولة',
+          ),
+          const SizedBox(height: 10),
+          if (pendingReversals.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.undo_rounded,
+              title: 'لا توجد طلبات عدول معلّقة',
+              message: 'ستظهر طلبات العدول عن الإجازات المعتمدة هنا للمراجعة.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...pendingReversals.map((rv) {
+              final revId = rv['id'] as String;
+              final revVer = (rv['version'] as num).toInt();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'طلب عدول عن إجازة (${rv['leaveRequestId'].toString().substring(0, 8)})',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: 'v$revVer',
+                              tone: SemanticTone.warning,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        if (rv['reason'] != null) ...[
+                          const SizedBox(height: 4),
+                          Text('السبب: ${rv['reason']}', style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () async {
+                                      final err = await ref.read(b1LiveProvider.notifier).decideLeaveReversal(
+                                            reversalId: revId,
+                                            version: revVer,
+                                            decision: 'approve',
+                                            reason: 'معتمد من المشرف',
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text(err ?? 'تم اعتماد طلب العدول وتحديث السجل في PostgreSQL.')),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.check_rounded, size: 17),
+                              label: const Text('اعتماد العدول'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () async {
+                                      final err = await ref.read(b1LiveProvider.notifier).decideLeaveReversal(
+                                            reversalId: revId,
+                                            version: revVer,
+                                            decision: 'reject',
+                                            reason: 'مرفوض من المشرف',
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text(err ?? 'تم رفض طلب العدول.')),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.close_rounded, size: 17),
                               label: const Text('رفض'),
                             ),
                           ],

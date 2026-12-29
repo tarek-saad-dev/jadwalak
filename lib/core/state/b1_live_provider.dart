@@ -29,6 +29,10 @@ class B1LiveState {
     this.quotas = const [],
     this.leaveCalendar = const [],
     this.leaves = const [],
+    this.leaveReversals = const [],
+    this.attendanceReport,
+    this.incidents = const [],
+    this.announcements = const [],
   });
 
   final B1Session? session;
@@ -54,6 +58,10 @@ class B1LiveState {
   final List<Map<String, dynamic>> quotas;
   final List<Map<String, dynamic>> leaveCalendar;
   final List<Map<String, dynamic>> leaves;
+  final List<Map<String, dynamic>> leaveReversals;
+  final Map<String, dynamic>? attendanceReport;
+  final List<Map<String, dynamic>> incidents;
+  final List<Map<String, dynamic>> announcements;
 
   bool get isSignedIn => session != null;
 
@@ -88,6 +96,10 @@ class B1LiveState {
     List<Map<String, dynamic>>? quotas,
     List<Map<String, dynamic>>? leaveCalendar,
     List<Map<String, dynamic>>? leaves,
+    List<Map<String, dynamic>>? leaveReversals,
+    Map<String, dynamic>? attendanceReport,
+    List<Map<String, dynamic>>? incidents,
+    List<Map<String, dynamic>>? announcements,
   }) {
     return B1LiveState(
       session: clearSession ? null : (session ?? this.session),
@@ -117,6 +129,10 @@ class B1LiveState {
       quotas: quotas ?? this.quotas,
       leaveCalendar: leaveCalendar ?? this.leaveCalendar,
       leaves: leaves ?? this.leaves,
+      leaveReversals: leaveReversals ?? this.leaveReversals,
+      attendanceReport: attendanceReport ?? this.attendanceReport,
+      incidents: incidents ?? this.incidents,
+      announcements: announcements ?? this.announcements,
     );
   }
 }
@@ -126,6 +142,7 @@ final b1ApiClientProvider = Provider<B1ApiClient>((ref) => B1ApiClient());
 class B1LiveController extends Notifier<B1LiveState> {
   late B1ApiClient _api;
   Timer? _pollTimer;
+  int _refreshSeq = 0;
 
   static String _defaultWorkDate() {
     final d = DateTime.now().add(const Duration(days: 3));
@@ -218,6 +235,7 @@ class B1LiveController extends Notifier<B1LiveState> {
   Future<void> refreshAll({bool silent = false}) async {
     final s = state.session;
     if (s == null) return;
+    final seq = ++_refreshSeq;
     if (!silent) {
       state = state.copyWith(loading: true, clearError: true);
     }
@@ -230,12 +248,14 @@ class B1LiveController extends Notifier<B1LiveState> {
       final locations = await _api.listLocations(s.accessToken);
       final templates = await _api.listShiftTemplates(s.accessToken);
       final periods = await _api.listPeriods(s.accessToken);
+      final announcements = await _api.listAnnouncements(s.accessToken);
 
       if (s.identity.role == 'employee') {
         final sched = await _api.getMySchedule(s.accessToken, from: from, to: to);
         final swaps = await _api.listSwaps(s.accessToken, scope: 'mine');
         final leaveCal = await _api.getMyLeaveCalendar(s.accessToken, from: from, to: to);
         final myLeaves = await _api.listLeaves(s.accessToken, scope: 'mine');
+        if (seq != _refreshSeq) return;
         state = state.copyWith(
           loading: false,
           isOffline: false,
@@ -248,17 +268,19 @@ class B1LiveController extends Notifier<B1LiveState> {
           periods: periods,
           leaveCalendar: leaveCal,
           leaves: myLeaves,
+          announcements: announcements,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
       } else {
+        final activeDate = state.rosterDate.isEmpty ? _defaultWorkDate() : state.rosterDate;
         final swaps = await _api.listSwaps(s.accessToken, scope: 'review');
         final reviewLeaves = await _api.listLeaves(s.accessToken, scope: 'review');
+        final reversals = await _api.listLeaveReversals(s.accessToken, status: 'pending');
         final quotas = await _api.listQuotas(s.accessToken, from: from, to: to);
-        final rosterRes = await _api.getRoster(
-          s.accessToken,
-          date: state.rosterDate.isEmpty ? _defaultWorkDate() : state.rosterDate,
-        );
+        final rosterRes = await _api.getRoster(s.accessToken, date: activeDate);
+        final attendanceReport = await _api.getAttendanceDay(s.accessToken, date: activeDate);
+        final incidents = await _api.listIncidents(s.accessToken, date: activeDate);
         final empsRes = await _api.listEmployees(s.accessToken);
         final accounts = s.identity.role == 'admin'
             ? await _api.listAccounts(s.accessToken)
@@ -273,6 +295,7 @@ class B1LiveController extends Notifier<B1LiveState> {
           detail = await _api.getPeriodDetail(s.accessToken, activePeriodId);
         }
 
+        if (seq != _refreshSeq) return;
         state = state.copyWith(
           loading: false,
           isOffline: false,
@@ -290,6 +313,10 @@ class B1LiveController extends Notifier<B1LiveState> {
           selectedPeriodDetail: detail,
           quotas: quotas,
           leaves: reviewLeaves,
+          leaveReversals: reversals,
+          attendanceReport: attendanceReport,
+          incidents: incidents,
+          announcements: announcements,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
@@ -735,6 +762,276 @@ class B1LiveController extends Notifier<B1LiveState> {
       return e.messageAr;
     } catch (_) {
       return 'تعذّر إرسال طلب العدول.';
+    }
+  }
+
+  Future<String?> decideLeaveReversal({
+    required String reversalId,
+    required int version,
+    required String decision,
+    String? reason,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      await _api.decideLeaveReversal(
+        token,
+        reversalId: reversalId,
+        version: version,
+        decision: decision,
+        reason: reason,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تنفيذ قرار طلب العدول.';
+    }
+  }
+
+  // --- B4 Controller Methods ---
+
+  Future<({Map<String, dynamic>? result, String? error})> recordAttendance({
+    required String intervalId,
+    required String status,
+    DateTime? effectiveAt,
+    int? expectedVersion,
+    String? privateNote,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) {
+      return (result: null, error: 'لا يمكن تسجيل الحضور أثناء انقطاع الاتصال.');
+    }
+    try {
+      final res = await _api.recordAttendance(
+        token,
+        intervalId: intervalId,
+        status: status,
+        effectiveAt: effectiveAt,
+        expectedVersion: expectedVersion,
+        privateNote: privateNote,
+      );
+      await refreshAll();
+      return (result: res, error: null);
+    } on B1ApiException catch (e) {
+      return (result: null, error: e.messageAr);
+    } catch (_) {
+      return (result: null, error: 'تعذّر تسجيل الحضور.');
+    }
+  }
+
+  Future<String?> correctAttendance({
+    required String intervalId,
+    required int expectedVersion,
+    required String newStatus,
+    required String reason,
+    DateTime? effectiveAt,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التصحيح أثناء انقطاع الاتصال.';
+    try {
+      await _api.correctAttendance(
+        token,
+        intervalId: intervalId,
+        expectedVersion: expectedVersion,
+        newStatus: newStatus,
+        reason: reason,
+        effectiveAt: effectiveAt,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر حفظ تصحيح الحضور.';
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchIncidentCandidates(String incidentId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return const [];
+    try {
+      return await _api.getIncidentCandidates(token, incidentId);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String?> assignIncidentReplacement({
+    required String incidentId,
+    required int expectedVersion,
+    required String replacementEmployeeId,
+    DateTime? startAt,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الإسناد أثناء انقطاع الاتصال.';
+    try {
+      await _api.assignIncidentReplacement(
+        token,
+        incidentId: incidentId,
+        expectedVersion: expectedVersion,
+        replacementEmployeeId: replacementEmployeeId,
+        startAt: startAt,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إسناد البديل لحادث العجز.';
+    }
+  }
+
+  Future<String?> escalateIncident({
+    required String incidentId,
+    required int expectedVersion,
+    required String note,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التصعيد أثناء انقطاع الاتصال.';
+    try {
+      await _api.escalateIncident(
+        token,
+        incidentId: incidentId,
+        expectedVersion: expectedVersion,
+        note: note,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تصعيد حادث العجز.';
+    }
+  }
+
+  Future<({Map<String, dynamic>? preview, String? error})> previewAnnouncementAudience({
+    required String audienceType,
+    String? locationId,
+    String? workDate,
+    List<String>? accountIds,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null) return (preview: null, error: 'الجلسة غير متوفرة.');
+    try {
+      final res = await _api.previewAnnouncementAudience(
+        token,
+        audienceType: audienceType,
+        locationId: locationId,
+        workDate: workDate,
+        accountIds: accountIds,
+      );
+      return (preview: res, error: null);
+    } on B1ApiException catch (e) {
+      return (preview: null, error: e.messageAr);
+    } catch (_) {
+      return (preview: null, error: 'تعذّر معاينة الجمهور المستهدف.');
+    }
+  }
+
+  Future<String?> publishAnnouncement({
+    required String body,
+    required String priority,
+    required Map<String, dynamic> audience,
+    String? title,
+    String? expectedAudienceHash,
+    bool isPinned = false,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن النشر أثناء انقطاع الاتصال.';
+    try {
+      await _api.createAnnouncement(
+        token,
+        body: body,
+        priority: priority,
+        audience: audience,
+        title: title,
+        expectedAudienceHash: expectedAudienceHash,
+        isPinned: isPinned,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر نشر التعليم.';
+    }
+  }
+
+  Future<Map<String, dynamic>?> openAndReadAnnouncement(String announcementId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return null;
+    try {
+      await _api.markAnnouncementRead(token, announcementId);
+      final detail = await _api.getAnnouncementDetail(token, announcementId);
+      await refreshAll(silent: true);
+      return detail;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> publishAnnouncementCorrection({
+    required String announcementId,
+    required String body,
+    String? title,
+    String priority = 'important',
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن النشر أثناء انقطاع الاتصال.';
+    try {
+      await _api.createAnnouncementCorrection(
+        token,
+        announcementId: announcementId,
+        body: body,
+        title: title,
+        priority: priority,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر نشر التصحيح المرتبط.';
+    }
+  }
+
+  Future<String?> toggleAnnouncementPin(String announcementId, bool isPinned) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التعديل أثناء انقطاع الاتصال.';
+    try {
+      await _api.pinAnnouncement(token, announcementId: announcementId, isPinned: isPinned);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تحديث التثبيت.';
+    }
+  }
+
+  Future<String?> archiveAnnouncement(String announcementId) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الأرشفة أثناء انقطاع الاتصال.';
+    try {
+      await _api.archiveAnnouncement(token, announcementId);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر أرشفة التعليم.';
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchAnnouncementRecipients(String announcementId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return null;
+    try {
+      return await _api.getAnnouncementRecipients(token, announcementId);
+    } catch (_) {
+      return null;
     }
   }
 

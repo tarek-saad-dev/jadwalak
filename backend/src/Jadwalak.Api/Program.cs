@@ -15,6 +15,7 @@ builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddSingleton<ISwapFaultInjector, NoOpSwapFaultInjector>();
 builder.Services.AddSingleton<IB2FaultInjector, NoOpB2FaultInjector>();
 builder.Services.AddSingleton<IB3FaultInjector, NoOpB3FaultInjector>();
+builder.Services.AddSingleton<IB4FaultInjector, NoOpB4FaultInjector>();
 builder.Services.AddSingleton<DevOtpMailbox>();
 builder.Services.AddSingleton<IOtpDeliveryAdapter>(sp => sp.GetRequiredService<DevOtpMailbox>());
 builder.Services.AddScoped<AuthService>();
@@ -22,6 +23,8 @@ builder.Services.AddScoped<SwapAndScheduleService>();
 builder.Services.AddScoped<TeamAndSetupService>();
 builder.Services.AddScoped<PeriodManagementService>();
 builder.Services.AddScoped<LeaveAndQuotaService>();
+builder.Services.AddScoped<AttendanceAndIncidentService>();
+builder.Services.AddScoped<AnnouncementService>();
 builder.Services.AddHostedService<B1BackgroundWorker>();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
@@ -738,6 +741,16 @@ v1.MapPost("/leaves/{id:guid}/reversal", async (HttpContext ctx, Guid id, Reques
     .Produces<ProblemDto>(409)
     .Produces<ProblemDto>(422);
 
+v1.MapGet("/leave-reversals", async (HttpContext ctx, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListLeaveReversalsAsync(account, ct));
+})
+    .WithName("listLeaveReversals")
+    .Produces<LeaveReversalsListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
 v1.MapPost("/leave-reversals/{id:guid}/decision", async (HttpContext ctx, Guid id, DecideReversalDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
 {
     var key = RequireIdempotencyKey(ctx);
@@ -752,6 +765,217 @@ v1.MapPost("/leave-reversals/{id:guid}/decision", async (HttpContext ctx, Guid i
     .Produces<ProblemDto>(404)
     .Produces<ProblemDto>(409)
     .Produces<ProblemDto>(422);
+
+// ============================================================================
+// B4 ENDPOINTS (16) — Attendance, Corrections, Operational Coverage Incidents,
+// Replacements & Arrival Confirmation, Targeted Announcements & Read Receipts
+// ============================================================================
+
+v1.MapGet("/attendance", async (HttpContext ctx, DateOnly date, Guid? locationId, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetAttendanceDayAsync(account, date, locationId, ct));
+})
+    .WithName("listAttendance")
+    .Produces<AttendanceDayReportDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPut("/attendance/{intervalId:guid}", async (HttpContext ctx, Guid intervalId, RecordAttendanceDto body, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.RecordAttendanceAsync(account, intervalId, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("recordAttendance")
+    .Produces<AttendanceMutationResultDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/attendance/{intervalId:guid}/corrections", async (HttpContext ctx, Guid intervalId, CorrectAttendanceDto body, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CorrectAttendanceAsync(account, intervalId, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("correctAttendance")
+    .Produces<AttendanceMutationResultDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/incidents", async (HttpContext ctx, DateOnly? date, string? status, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListIncidentsAsync(account, date, status, ct));
+})
+    .WithName("listIncidents")
+    .Produces<IncidentsListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapGet("/incidents/{id:guid}/candidates", async (HttpContext ctx, Guid id, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetIncidentCandidatesAsync(account, id, ct));
+})
+    .WithName("getIncidentCandidates")
+    .Produces<IncidentCandidatesResponseDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/incidents/{id:guid}/preview", async (HttpContext ctx, Guid id, IncidentAssignRequestDto body, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PreviewIncidentAssignmentAsync(account, id, body, ct));
+})
+    .WithName("previewIncidentAssignment")
+    .Produces<IncidentAssignPreviewDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/incidents/{id:guid}/assign", async (HttpContext ctx, Guid id, IncidentAssignRequestDto body, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.AssignIncidentReplacementAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("assignIncidentReplacement")
+    .Produces<IncidentDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/incidents/{id:guid}/escalate", async (HttpContext ctx, Guid id, IncidentEscalateDto body, AuthService auth, AttendanceAndIncidentService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.EscalateIncidentAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("escalateIncident")
+    .Produces<IncidentDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409);
+
+v1.MapGet("/announcements", async (HttpContext ctx, bool? includeArchived, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListAnnouncementsAsync(account, includeArchived == true, ct));
+})
+    .WithName("listAnnouncements")
+    .Produces<AnnouncementsListDto>(200)
+    .Produces<ProblemDto>(401);
+
+v1.MapPost("/announcements/preview", async (HttpContext ctx, AnnouncementAudienceFilterDto body, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PreviewAudienceAsync(account, body, ct));
+})
+    .WithName("previewAnnouncementAudience")
+    .Produces<AnnouncementAudiencePreviewDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/announcements", async (HttpContext ctx, CreateAnnouncementDto body, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateAnnouncementAsync(account, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("createAnnouncement")
+    .Produces<AnnouncementDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/announcements/{id:guid}", async (HttpContext ctx, Guid id, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetAnnouncementAsync(account, id, ct));
+})
+    .WithName("getAnnouncement")
+    .Produces<AnnouncementDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/announcements/{id:guid}/read", async (HttpContext ctx, Guid id, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    _ = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    await svc.MarkReadAsync(account, id, ct);
+    return Results.NoContent();
+})
+    .WithName("readAnnouncement")
+    .Produces(204)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPost("/announcements/{id:guid}/corrections", async (HttpContext ctx, Guid id, CreateAnnouncementCorrectionDto body, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateCorrectionAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("createAnnouncementCorrection")
+    .Produces<AnnouncementDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/announcements/{id:guid}/pin", async (HttpContext ctx, Guid id, PinAnnouncementDto body, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PinAnnouncementAsync(account, id, body, ct));
+})
+    .WithName("pinAnnouncement")
+    .Produces<AnnouncementDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/announcements/{id:guid}/archive", async (HttpContext ctx, Guid id, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ArchiveAnnouncementAsync(account, id, ct));
+})
+    .WithName("archiveAnnouncement")
+    .Produces<AnnouncementDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapGet("/announcements/{id:guid}/recipients", async (HttpContext ctx, Guid id, AuthService auth, AnnouncementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetRecipientsAsync(account, id, ct));
+})
+    .WithName("getAnnouncementRecipients")
+    .Produces<AnnouncementRecipientsDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
 
 app.Run();
 

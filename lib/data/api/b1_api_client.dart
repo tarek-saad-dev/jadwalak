@@ -214,6 +214,8 @@ class B1Alert {
     required this.createdAt,
     this.readAt,
     this.periodId,
+    this.incidentId,
+    this.announcementId,
     this.titleAr,
     this.bodyAr,
   });
@@ -224,6 +226,8 @@ class B1Alert {
   final DateTime createdAt;
   final DateTime? readAt;
   final String? periodId;
+  final String? incidentId;
+  final String? announcementId;
   final String? titleAr;
   final String? bodyAr;
 
@@ -236,6 +240,8 @@ class B1Alert {
             ? DateTime.parse(j['readAt'] as String).toLocal()
             : null,
         periodId: j['periodId'] as String?,
+        incidentId: j['incidentId'] as String?,
+        announcementId: j['announcementId'] as String?,
         titleAr: j['titleAr'] as String?,
         bodyAr: j['bodyAr'] as String?,
       );
@@ -924,6 +930,318 @@ class B1ApiClient {
         'leaveVersion': leaveVersion,
         if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
       }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listLeaveReversals(
+    String token, {
+    String? status,
+  }) async {
+    final uri = Uri.parse('$baseUrl/leave-reversals').replace(
+      queryParameters: status != null ? {'status': status} : null,
+    );
+    final res = await _client.get(uri, headers: _headers(token: token));
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> decideLeaveReversal(
+    String token, {
+    required String reversalId,
+    required int version,
+    required String decision, // approve | reject
+    String? reason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leave-reversals/$reversalId/decision'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'version': version,
+        'decision': decision,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  // ===========================================================================
+  // B4 APIs — Attendance, Operational Coverage, Deficit Incidents, Announcements
+  // ===========================================================================
+
+  Future<Map<String, dynamic>> getAttendanceDay(
+    String token, {
+    required String date,
+    String? locationId,
+  }) async {
+    final params = <String, String>{
+      'date': date,
+      'locationId': ?locationId,
+    };
+    final uri = Uri.parse('$baseUrl/attendance').replace(queryParameters: params);
+    final res = await _client.get(uri, headers: _headers(token: token));
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> recordAttendance(
+    String token, {
+    required String intervalId,
+    required String status, // present | absent | sick
+    DateTime? effectiveAt,
+    int? expectedVersion,
+    String? privateNote,
+  }) async {
+    final res = await _client.put(
+      Uri.parse('$baseUrl/attendance/$intervalId'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'status': status,
+        if (effectiveAt != null) 'effectiveAt': effectiveAt.toUtc().toIso8601String(),
+        'expectedVersion': ?expectedVersion,
+        if (privateNote != null && privateNote.trim().isNotEmpty)
+          'privateNote': privateNote.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> correctAttendance(
+    String token, {
+    required String intervalId,
+    required int expectedVersion,
+    required String newStatus,
+    required String reason,
+    DateTime? effectiveAt,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/attendance/$intervalId/corrections'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'newStatus': newStatus,
+        'reason': reason.trim(),
+        if (effectiveAt != null) 'effectiveAt': effectiveAt.toUtc().toIso8601String(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listIncidents(
+    String token, {
+    String? date,
+    String? status,
+  }) async {
+    final params = <String, String>{
+      'date': ?date,
+      'status': ?status,
+    };
+    final uri = Uri.parse('$baseUrl/incidents').replace(
+      queryParameters: params.isEmpty ? null : params,
+    );
+    final res = await _client.get(uri, headers: _headers(token: token));
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<List<Map<String, dynamic>>> getIncidentCandidates(
+    String token,
+    String incidentId,
+  ) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/incidents/$incidentId/candidates'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> previewIncidentAssign(
+    String token, {
+    required String incidentId,
+    required int expectedVersion,
+    required String replacementEmployeeId,
+    DateTime? startAt,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/incidents/$incidentId/preview'),
+      headers: _headers(token: token),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'replacementEmployeeId': replacementEmployeeId,
+        if (startAt != null) 'startAt': startAt.toUtc().toIso8601String(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> assignIncidentReplacement(
+    String token, {
+    required String incidentId,
+    required int expectedVersion,
+    required String replacementEmployeeId,
+    DateTime? startAt,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/incidents/$incidentId/assign'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'replacementEmployeeId': replacementEmployeeId,
+        if (startAt != null) 'startAt': startAt.toUtc().toIso8601String(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> escalateIncident(
+    String token, {
+    required String incidentId,
+    required int expectedVersion,
+    required String note,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/incidents/$incidentId/escalate'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'note': note.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listAnnouncements(
+    String token, {
+    bool includeArchived = false,
+  }) async {
+    final uri = Uri.parse('$baseUrl/announcements').replace(
+      queryParameters: includeArchived ? {'includeArchived': 'true'} : null,
+    );
+    final res = await _client.get(uri, headers: _headers(token: token));
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> previewAnnouncementAudience(
+    String token, {
+    required String audienceType,
+    String? locationId,
+    String? workDate,
+    String? assignmentId,
+    List<String>? accountIds,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements/preview'),
+      headers: _headers(token: token),
+      body: jsonEncode({
+        'audienceType': audienceType,
+        'locationId': ?locationId,
+        'workDate': ?workDate,
+        'assignmentId': ?assignmentId,
+        'accountIds': ?accountIds,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createAnnouncement(
+    String token, {
+    required String body,
+    required String priority,
+    required Map<String, dynamic> audience,
+    String? title,
+    String? expectedAudienceHash,
+    bool isPinned = false,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'body': body.trim(),
+        'priority': priority,
+        'audience': audience,
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        'expectedAudienceHash': ?expectedAudienceHash,
+        'isPinned': isPinned,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getAnnouncementDetail(
+    String token,
+    String announcementId,
+  ) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/announcements/$announcementId'),
+      headers: _headers(token: token),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<void> markAnnouncementRead(
+    String token,
+    String announcementId,
+  ) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements/$announcementId/read'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: '{}',
+    );
+    _decodeOrThrow(res);
+  }
+
+  Future<Map<String, dynamic>> createAnnouncementCorrection(
+    String token, {
+    required String announcementId,
+    required String body,
+    String? title,
+    String priority = 'important',
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements/$announcementId/corrections'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'body': body.trim(),
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        'priority': priority,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> pinAnnouncement(
+    String token, {
+    required String announcementId,
+    required bool isPinned,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements/$announcementId/pin'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({'isPinned': isPinned}),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> archiveAnnouncement(
+    String token,
+    String announcementId,
+  ) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/announcements/$announcementId/archive'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: '{}',
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getAnnouncementRecipients(
+    String token,
+    String announcementId,
+  ) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/announcements/$announcementId/recipients'),
+      headers: _headers(token: token),
     );
     return _decodeOrThrow(res) as Map<String, dynamic>;
   }

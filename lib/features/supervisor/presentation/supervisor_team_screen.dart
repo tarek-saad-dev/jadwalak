@@ -100,16 +100,18 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
                       ],
                     ),
                   )
-                : const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: StateNoticeCard(
-                        icon: Icons.schedule_rounded,
-                        title: 'غير متاح في هذه النسخة (B2)',
-                        message: 'حضور اليوم مجدول في B4 والتقارير التفصيلية في B5.',
+                : _subTab == 1
+                    ? _buildLiveB4AttendanceTab(context, b1)
+                    : const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: StateNoticeCard(
+                            icon: Icons.analytics_outlined,
+                            title: 'غير متاح في هذه النسخة (B4)',
+                            message: 'التقارير التفصيلية وتصدير Excel مجدولان في الدفعة B5.',
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
           ),
         ],
       );
@@ -171,6 +173,357 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildLiveB4AttendanceTab(BuildContext context, B1LiveState b1) {
+    final report = b1.attendanceReport;
+    final items = (report?['items'] as List? ?? []).cast<Map<String, dynamic>>();
+    final locs = (report?['locations'] as List? ?? []).cast<Map<String, dynamic>>();
+    final presentUnique = (report?['presentUniqueEmployeesCount'] as num?)?.toInt() ?? 0;
+    final totalAssignments = (report?['totalAssignmentsCount'] as num?)?.toInt() ?? 0;
+    final activeDate = (report?['date'] as String?) ?? b1.rosterDate;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            title: 'سجل الحضور التشغيلي ($activeDate)',
+            subtitle:
+                'GET /v1/attendance • حاضرون فريدون: $presentUnique | إجمالي التكليفات: $totalAssignments',
+            trailing: OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: DateTime.tryParse(activeDate) ?? DateTime.now(),
+                  firstDate: DateTime(2026, 1, 1),
+                  lastDate: DateTime(2028, 12, 31),
+                );
+                if (picked != null) {
+                  await ref
+                      .read(b1LiveProvider.notifier)
+                      .setRosterDate(ArabicFormatters.dateKey(picked));
+                }
+              },
+              icon: const Icon(Icons.calendar_month_rounded, size: 17),
+              label: Text(activeDate),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (locs.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: locs.map((loc) {
+                final deficit = (loc['confirmedDeficitCount'] as num?)?.toInt() ?? 0;
+                return StatusBadge(
+                  label:
+                      '${loc['locationName']}: حاضر ${loc['presentUniqueEmployees']} / مطلوب ${loc['requiredCount']} (${loc['statusSummaryAr']})',
+                  tone: deficit > 0 ? SemanticTone.danger : SemanticTone.turquoise,
+                  compact: true,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (items.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.how_to_reg_outlined,
+              title: 'لا توجد تكليفات منشورة في هذا التاريخ',
+              message: 'اختر يومًا به جدول منشور لتسجيل الحضور أو الغياب أو المرضي.',
+            )
+          else
+            ...items.map((item) {
+              final intervalId = item['intervalId'] as String;
+              final status = item['status'] as String? ?? 'unrecorded';
+              final version = (item['version'] as num?)?.toInt() ?? 0;
+              final startAt = DateTime.tryParse(item['startAt'] as String? ?? '')?.toLocal();
+              final endAt = DateTime.tryParse(item['endAt'] as String? ?? '')?.toLocal();
+              final workedMins = (item['recordedWorkedMinutes'] as num?)?.toInt() ?? 0;
+              final isReplacement = item['isReplacement'] == true;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${item['employeeName']} — ${item['locationName']}${isReplacement ? ' (بديل)' : ''}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: switch (status) {
+                                'present' => 'حاضر',
+                                'absent' => 'غائب',
+                                'sick' => 'مرضي',
+                                _ => 'لم يُسجّل',
+                              },
+                              tone: switch (status) {
+                                'present' => SemanticTone.success,
+                                'absent' => SemanticTone.danger,
+                                'sick' => SemanticTone.warning,
+                                _ => SemanticTone.neutral,
+                              },
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${startAt != null && endAt != null ? ArabicFormatters.timeRange(startAt, endAt) : ''}${workedMins > 0 ? ' • محفوظ $workedMins دقيقة عمل' : ''}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () async {
+                                      final res = await ref
+                                          .read(b1LiveProvider.notifier)
+                                          .recordAttendance(
+                                            intervalId: intervalId,
+                                            status: 'present',
+                                            expectedVersion: version > 0 ? version : null,
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(res.error ?? 'تم تسجيل الحضور في PostgreSQL.'),
+                                            backgroundColor: res.error == null ? AppColors.success : AppColors.danger,
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.check_rounded, size: 16),
+                              label: const Text('حاضر'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () => _openLiveSickDialog(context, item),
+                              icon: const Icon(Icons.medical_services_outlined, size: 16),
+                              label: const Text('مرضي أثناء الشفت'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () async {
+                                      final res = await ref
+                                          .read(b1LiveProvider.notifier)
+                                          .recordAttendance(
+                                            intervalId: intervalId,
+                                            status: 'absent',
+                                            expectedVersion: version > 0 ? version : null,
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              res.error ??
+                                                  (res.result?['incident'] != null
+                                                      ? 'تم تسجيل الغياب وفتح حادث عجز تلقائيًا.'
+                                                      : 'تم تسجيل الغياب في PostgreSQL.'),
+                                            ),
+                                            backgroundColor: res.error == null ? AppColors.warning : AppColors.danger,
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.person_off_outlined, size: 16),
+                              label: const Text('غائب'),
+                            ),
+                            if (status != 'unrecorded')
+                              TextButton.icon(
+                                onPressed: b1.isOffline
+                                    ? null
+                                    : () => _openLiveCorrectionAttendanceDialog(context, item),
+                                icon: const Icon(Icons.history_edu_rounded, size: 16),
+                                label: const Text('تصحيح سجل'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  void _openLiveSickDialog(BuildContext context, Map<String, dynamic> item) {
+    final noteCtrl = TextEditingController();
+    final startAt = DateTime.tryParse(item['startAt'] as String? ?? '')?.toLocal() ?? DateTime.now();
+    final endAt = DateTime.tryParse(item['endAt'] as String? ?? '')?.toLocal() ?? startAt.add(const Duration(hours: 6));
+    DateTime effectiveAt = DateTime.now();
+    if (effectiveAt.isBefore(startAt) || !effectiveAt.isBefore(endAt)) {
+      effectiveAt = startAt.add(const Duration(minutes: 150));
+      if (!effectiveAt.isBefore(endAt)) effectiveAt = startAt;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('تسجيل مرضي — ${item['employeeName']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('سيُحفظ الجزء المنقضي من الشفت حتى وقت الأثر، ويُفتح حادث عجز للمتبقي فورًا.'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'وقت الأثر: ${effectiveAt.hour.toString().padLeft(2, '0')}:${effectiveAt.minute.toString().padLeft(2, '0')}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: ctx,
+                        initialTime: TimeOfDay.fromDateTime(effectiveAt),
+                      );
+                      if (picked != null) {
+                        setLocal(() {
+                          effectiveAt = DateTime(
+                            startAt.year,
+                            startAt.month,
+                            startAt.day,
+                            picked.hour,
+                            picked.minute,
+                          );
+                        });
+                      }
+                    },
+                    child: const Text('تغيير الوقت'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظة طبية خاصة (محجوبة عن الزملاء)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                final version = (item['version'] as num?)?.toInt() ?? 0;
+                final res = await ref.read(b1LiveProvider.notifier).recordAttendance(
+                      intervalId: item['intervalId'] as String,
+                      status: 'sick',
+                      effectiveAt: effectiveAt,
+                      expectedVersion: version > 0 ? version : null,
+                      privateNote: noteCtrl.text,
+                    );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      res.error ??
+                          'تم تسجيل المرضي (محفوظ ${res.result?['preservedWorkedMinutes'] ?? 0} دقيقة) وفتح حادث العجز للمتبقي.',
+                    ),
+                    backgroundColor: res.error == null ? AppColors.warning : AppColors.danger,
+                  ),
+                );
+              },
+              child: const Text('حفظ المرضي'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openLiveCorrectionAttendanceDialog(BuildContext context, Map<String, dynamic> item) {
+    final reasonCtrl = TextEditingController();
+    String newStatus = 'present';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('تصحيح سجل الحضور — ${item['employeeName']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('حاضر'),
+                    selected: newStatus == 'present',
+                    onSelected: (_) => setLocal(() => newStatus = 'present'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('غائب'),
+                    selected: newStatus == 'absent',
+                    onSelected: (_) => setLocal(() => newStatus = 'absent'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('مرضي'),
+                    selected: newStatus == 'sick',
+                    onSelected: (_) => setLocal(() => newStatus = 'sick'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'سبب التصحيح (إلزامي ويُحفظ بالتاريخ)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (reasonCtrl.text.trim().isEmpty) return;
+                final err = await ref.read(b1LiveProvider.notifier).correctAttendance(
+                      intervalId: item['intervalId'] as String,
+                      expectedVersion: (item['version'] as num).toInt(),
+                      newStatus: newStatus,
+                      reason: reasonCtrl.text,
+                    );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(err ?? 'تم حفظ التصحيح في السجل الزمني غير القابل للحذف.'),
+                    backgroundColor: err == null ? AppColors.success : AppColors.danger,
+                  ),
+                );
+              },
+              child: const Text('حفظ التصحيح'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

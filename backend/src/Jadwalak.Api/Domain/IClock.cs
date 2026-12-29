@@ -51,3 +51,17 @@ public sealed class NoOpB3FaultInjector : IB3FaultInjector
 {
     public void AfterFirstLeaveReplacement(Guid leaveRequestId) { }
 }
+
+/// <summary>
+/// Injectable fault hook used exclusively by B4 Scenario 12 rollback tests to simulate
+/// a mid-transaction failure during incident replacement assignment (preserving original sick report).
+/// </summary>
+public interface IB4FaultInjector
+{
+    void AfterIncidentReplacementInsert(Guid incidentId);
+}
+
+public sealed class NoOpB4FaultInjector : IB4FaultInjector
+{
+    public void AfterIncidentReplacementInsert(Guid incidentId) { }
+}

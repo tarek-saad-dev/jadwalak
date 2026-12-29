@@ -53,6 +53,17 @@ public sealed class ToggleableB3FaultInjector : IB3FaultInjector
     }
 }
 
+public sealed class ToggleableB4FaultInjector : IB4FaultInjector
+{
+    public bool ShouldThrow { get; set; }
+
+    public void AfterIncidentReplacementInsert(Guid incidentId)
+    {
+        if (ShouldThrow)
+            throw new InvalidOperationException($"Injected B4 Scenario-12 mid-transaction failure for incident {incidentId}");
+    }
+}
+
 public sealed class B1TestFactory : WebApplicationFactory<Program>
 {
     public const string TestConnStr =
@@ -63,6 +74,7 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
     public ToggleableFaultInjector FaultInjector { get; } = new();
     public ToggleableB2FaultInjector B2FaultInjector { get; } = new();
     public ToggleableB3FaultInjector B3FaultInjector { get; } = new();
+    public ToggleableB4FaultInjector B4FaultInjector { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -79,6 +91,8 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
             services.AddSingleton<IB2FaultInjector>(B2FaultInjector);
             services.RemoveAll<IB3FaultInjector>();
             services.AddSingleton<IB3FaultInjector>(B3FaultInjector);
+            services.RemoveAll<IB4FaultInjector>();
+            services.AddSingleton<IB4FaultInjector>(B4FaultInjector);
         });
     }
 

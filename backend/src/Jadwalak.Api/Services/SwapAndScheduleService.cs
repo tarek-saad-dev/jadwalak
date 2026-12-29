@@ -919,7 +919,7 @@ public sealed class SwapAndScheduleService(
         }
 
         return new AlertsDto(
-            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt, n.PeriodId, n.TitleAr, n.BodyAr, n.LeaveId)).ToList(),
+            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt, n.PeriodId, n.TitleAr, n.BodyAr, n.LeaveId, n.IncidentId, n.AnnouncementId)).ToList(),
             nextCursor);
     }
 

@@ -1408,6 +1408,20 @@ public sealed class LeaveAndQuotaService(
     // -------------------------------------------------------------------------
     // 8. Approved Leave Reversal: POST /v1/leaves/{id}/reversal & POST /v1/leave-reversals/{id}/decision
     // -------------------------------------------------------------------------
+    public async Task<LeaveReversalsListDto> ListLeaveReversalsAsync(Account actor, CancellationToken ct)
+    {
+        if (actor.Role is not ("supervisor" or "admin"))
+            throw new ApiProblemException(403, "FORBIDDEN", "مراجعة طلبات العدول متاحة للمشرف أو المدير فقط.");
+
+        var rows = await db.LeaveReversals.AsNoTracking()
+            .Where(r => r.FacilityId == actor.FacilityId)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(50)
+            .ToListAsync(ct);
+
+        return new LeaveReversalsListDto(rows.Select(ToReversalDto).ToList());
+    }
+
     public async Task<LeaveReversalDetailDto> RequestReversalAsync(
         Account actor,
         Guid leaveId,

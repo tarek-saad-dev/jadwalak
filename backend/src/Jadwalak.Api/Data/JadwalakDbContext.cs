@@ -31,6 +31,12 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
     public DbSet<LeaveImpact> LeaveImpacts => Set<LeaveImpact>();
     public DbSet<LeaveReversal> LeaveReversals => Set<LeaveReversal>();
     public DbSet<LeaveRequestEvent> LeaveRequestEvents => Set<LeaveRequestEvent>();
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<AttendanceEvent> AttendanceEvents => Set<AttendanceEvent>();
+    public DbSet<DeficitIncident> DeficitIncidents => Set<DeficitIncident>();
+    public DbSet<IncidentEvent> IncidentEvents => Set<IncidentEvent>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
+    public DbSet<AnnouncementRecipient> AnnouncementRecipients => Set<AnnouncementRecipient>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -307,6 +313,8 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.SwapId).HasColumnName("swap_id");
             e.Property(x => x.PeriodId).HasColumnName("period_id");
             e.Property(x => x.LeaveId).HasColumnName("leave_id");
+            e.Property(x => x.IncidentId).HasColumnName("incident_id");
+            e.Property(x => x.AnnouncementId).HasColumnName("announcement_id");
             e.Property(x => x.TitleAr).HasColumnName("title_ar");
             e.Property(x => x.BodyAr).HasColumnName("body_ar");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
@@ -423,6 +431,111 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.Version).HasColumnName("version");
             e.Property(x => x.Reason).HasColumnName("reason");
             e.Property(x => x.At).HasColumnName("at");
+        });
+
+        b.Entity<AttendanceRecord>(e =>
+        {
+            e.ToTable("attendance_record");
+            e.HasKey(x => x.IntervalId);
+            e.Property(x => x.IntervalId).HasColumnName("interval_id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.AssignmentId).HasColumnName("assignment_id");
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.EffectiveAt).HasColumnName("effective_at");
+            e.Property(x => x.RecordedAt).HasColumnName("recorded_at");
+            e.Property(x => x.RecordedByAccountId).HasColumnName("recorded_by_account_id");
+            e.Property(x => x.PrivateNote).HasColumnName("private_note");
+            e.Property(x => x.Version).HasColumnName("version");
+        });
+
+        b.Entity<AttendanceEvent>(e =>
+        {
+            e.ToTable("attendance_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.IntervalId).HasColumnName("interval_id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.EffectiveAt).HasColumnName("effective_at");
+            e.Property(x => x.RecordedAt).HasColumnName("recorded_at");
+            e.Property(x => x.ActorAccountId).HasColumnName("actor_account_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.IsCorrection).HasColumnName("is_correction");
+            e.Property(x => x.CorrectsEventId).HasColumnName("corrects_event_id");
+            e.Property(x => x.Reason).HasColumnName("reason");
+        });
+
+        b.Entity<DeficitIncident>(e =>
+        {
+            e.ToTable("deficit_incident");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.SourceIntervalId).HasColumnName("source_interval_id");
+            e.Property(x => x.SourceAssignmentId).HasColumnName("source_assignment_id");
+            e.Property(x => x.GapStartAt).HasColumnName("gap_start_at");
+            e.Property(x => x.GapEndAt).HasColumnName("gap_end_at");
+            e.Property(x => x.RequiredCount).HasColumnName("required_count");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.ReplacementEmployeeId).HasColumnName("replacement_employee_id");
+            e.Property(x => x.ReplacementIntervalId).HasColumnName("replacement_interval_id");
+            e.Property(x => x.ReplacementAssignedAt).HasColumnName("replacement_assigned_at");
+            e.Property(x => x.ReplacementArrivedAt).HasColumnName("replacement_arrived_at");
+            e.Property(x => x.EscalatedAt).HasColumnName("escalated_at");
+            e.Property(x => x.EscalatedByAccountId).HasColumnName("escalated_by_account_id");
+            e.Property(x => x.EscalationNote).HasColumnName("escalation_note");
+            e.Property(x => x.ActualDeficitMinutes).HasColumnName("actual_deficit_minutes");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        b.Entity<IncidentEvent>(e =>
+        {
+            e.ToTable("incident_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.IncidentId).HasColumnName("incident_id");
+            e.Property(x => x.EventType).HasColumnName("event_type");
+            e.Property(x => x.ActorAccountId).HasColumnName("actor_account_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.DetailsJson).HasColumnName("details_json");
+            e.Property(x => x.At).HasColumnName("at");
+        });
+
+        b.Entity<Announcement>(e =>
+        {
+            e.ToTable("announcement");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Title).HasColumnName("title");
+            e.Property(x => x.Body).HasColumnName("body");
+            e.Property(x => x.Priority).HasColumnName("priority");
+            e.Property(x => x.AudienceType).HasColumnName("audience_type");
+            e.Property(x => x.AudienceFilterJson).HasColumnName("audience_filter_json");
+            e.Property(x => x.AudienceHash).HasColumnName("audience_hash");
+            e.Property(x => x.ParentAnnouncementId).HasColumnName("parent_announcement_id");
+            e.Property(x => x.IsPinned).HasColumnName("is_pinned");
+            e.Property(x => x.ArchivedAt).HasColumnName("archived_at");
+            e.Property(x => x.CreatedByAccountId).HasColumnName("created_by_account_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<AnnouncementRecipient>(e =>
+        {
+            e.ToTable("announcement_recipient");
+            e.HasKey(x => new { x.AnnouncementId, x.RecipientAccountId });
+            e.Property(x => x.AnnouncementId).HasColumnName("announcement_id");
+            e.Property(x => x.RecipientAccountId).HasColumnName("recipient_account_id");
+            e.Property(x => x.DeliveredAt).HasColumnName("delivered_at");
+            e.Property(x => x.FirstReadAt).HasColumnName("first_read_at");
         });
     }
 }

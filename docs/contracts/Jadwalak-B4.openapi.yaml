@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: Jadwalak | B1 + B2 + B3 + B4
+  version: 4.0.0
+  description: >
+    Extends Jadwalak B1+B2+B3 (52 operations under /v1) with B4 attendance management,
+    mid-shift sickness & absence, real-time operational coverage & deficit incidents,
+    replacement assignment & arrival confirmation, attendance corrections, and targeted
+    announcements with unique read receipts & linked corrections.
+servers:
+  - url: /v1
+security:
+  - session: []
+paths:
+  # --- B1 (16) ---
+  /auth/challenges: { post: { operationId: challenge, security: [], responses: { '200': { description: Challenge } } } }
+  /auth/verify: { post: { operationId: verify, security: [], responses: { '200': { description: Session } } } }
+  /auth/logout: { post: { operationId: logout, responses: { '204': { description: Done } } } }
+  /me: { get: { operationId: me, responses: { '200': { description: Identity } } } }
+  /me/schedule: { get: { operationId: mySchedule, responses: { '200': { description: Schedule } } } }
+  /me/revision: { get: { operationId: revision, responses: { '200': { description: Revision } } } }
+  /assignments/{id}/swap-candidates: { get: { operationId: candidates, responses: { '200': { description: Candidates } } } }
+  /swaps:
+    post: { operationId: requestSwap, responses: { '200': { description: Swap } } }
+    get: { operationId: listSwaps, responses: { '200': { description: Swaps } } }
+  /swaps/{id}: { get: { operationId: getSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/reply: { post: { operationId: replySwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/decision: { post: { operationId: decideSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/cancel: { post: { operationId: cancelSwap, responses: { '200': { description: Swap } } } }
+  /notifications: { get: { operationId: alerts, responses: { '200': { description: Alerts } } } }
+  /notifications/{id}/read: { post: { operationId: readAlert, responses: { '204': { description: Done } } } }
+  /roster: { get: { operationId: roster, responses: { '200': { description: Roster } } } }
+
+  # --- B2 (24) ---
+  /employees:
+    get: { operationId: listEmployees, responses: { '200': { description: EmployeesList } } }
+    post: { operationId: createEmployee, responses: { '200': { description: EmployeeDetail } } }
+  /employees/{id}:
+    get: { operationId: getEmployee, responses: { '200': { description: EmployeeDetail } } }
+    patch: { operationId: updateEmployee, responses: { '200': { description: EmployeeDetail } } }
+  /employees/{id}/impact: { post: { operationId: previewEmployeeImpact, responses: { '200': { description: ImpactPreview } } } }
+  /employees/{id}/qualifications: { put: { operationId: upsertQualification, responses: { '200': { description: EmployeeDetail } } } }
+  /accounts:
+    get: { operationId: listAccounts, responses: { '200': { description: AccountsList } } }
+    post: { operationId: createAccount, responses: { '200': { description: AccountDetail } } }
+  /accounts/{id}: { patch: { operationId: updateAccount, responses: { '200': { description: AccountDetail } } } }
+  /accounts/{id}/revoke-sessions: { post: { operationId: revokeAccountSessions, responses: { '204': { description: Done } } } }
+  /locations:
+    get: { operationId: listLocations, responses: { '200': { description: LocationsList } } }
+    post: { operationId: createLocation, responses: { '200': { description: LocationDetail } } }
+  /locations/{id}: { patch: { operationId: updateLocation, responses: { '200': { description: LocationDetail } } } }
+  /shift-templates:
+    get: { operationId: listShiftTemplates, responses: { '200': { description: ShiftTemplatesList } } }
+    post: { operationId: createShiftTemplate, responses: { '200': { description: ShiftTemplateDetail } } }
+  /shift-templates/{id}: { patch: { operationId: updateShiftTemplate, responses: { '200': { description: ShiftTemplateDetail } } } }
+  /periods:
+    get: { operationId: listPeriods, responses: { '200': { description: PeriodsList } } }
+    post: { operationId: createPeriod, responses: { '200': { description: PeriodSummary } } }
+  /periods/{id}: { get: { operationId: getPeriod, responses: { '200': { description: PeriodDetail } } } }
+  /periods/{id}/changes: { post: { operationId: applyPeriodChanges, responses: { '200': { description: PeriodChangeResult } } } }
+  /periods/{id}/publish: { post: { operationId: publishPeriod, responses: { '200': { description: PeriodSummary } } } }
+  /periods/{id}/lock: { post: { operationId: lockPeriod, responses: { '200': { description: PeriodSummary } } } }
+  /periods/{id}/candidates: { get: { operationId: getPeriodCandidates, responses: { '200': { description: PeriodCandidatesResponse } } } }
+  /coverage: { get: { operationId: getCoverage, responses: { '200': { description: CoverageReport } } } }
+
+  # --- B3 (12 + 1 review list) ---
+  /quotas:
+    get: { operationId: listQuotas, responses: { '200': { description: QuotasList } } }
+    post: { operationId: createQuota, responses: { '200': { description: QuotaDetail } } }
+  /quotas/{id}: { put: { operationId: updateQuota, responses: { '200': { description: QuotaDetail } } } }
+  /me/leave-calendar: { get: { operationId: myLeaveCalendar, responses: { '200': { description: LeaveCalendar } } } }
+  /leaves:
+    post: { operationId: createLeave, responses: { '200': { description: LeaveRequestDetail } } }
+    get: { operationId: listLeaves, responses: { '200': { description: LeaveRequestsList } } }
+  /leaves/{id}: { get: { operationId: getLeave, responses: { '200': { description: LeaveRequestDetail } } } }
+  /leaves/{id}/preview: { post: { operationId: previewLeave, responses: { '200': { description: LeavePreview } } } }
+  /leaves/{id}/decision: { post: { operationId: decideLeave, responses: { '200': { description: LeaveRequestDetail } } } }
+  /leaves/{id}/cancel: { post: { operationId: cancelLeave, responses: { '200': { description: LeaveRequestDetail } } } }
+  /leaves/{id}/reversal: { post: { operationId: requestLeaveReversal, responses: { '200': { description: LeaveReversalDetail } } } }
+  /leave-reversals: { get: { operationId: listLeaveReversals, responses: { '200': { description: LeaveReversalsList } } } }
+  /leave-reversals/{id}/decision: { post: { operationId: decideLeaveReversal, responses: { '200': { description: LeaveReversalDetail } } } }
+
+  # --- B4 (16): Attendance, Incidents & Operational Coverage, Announcements ---
+  /attendance:
+    get: { operationId: listAttendance, summary: قراءة حضور اليوم وحالة التغطية الفعلية حسب النقطة, responses: { '200': { description: AttendanceDayReport } } }
+  /attendance/{intervalId}:
+    put: { operationId: recordAttendance, summary: تسجيل حالة حضور أو غياب أو مرضي بوقت الأثر والنسخة, responses: { '200': { description: AttendanceMutationResult } } }
+  /attendance/{intervalId}/corrections:
+    post: { operationId: correctAttendance, summary: تصحيح سجل حضور سابق بسبب ومرجع للحدث السابق دون محو البديل, responses: { '200': { description: AttendanceMutationResult } } }
+  /incidents:
+    get: { operationId: listIncidents, summary: قائمة حوادث العجز (جارية، قادمة، منتهية) ضمن النطاق, responses: { '200': { description: IncidentsList } } }
+  /incidents/{id}/candidates:
+    get: { operationId: getIncidentCandidates, summary: المرشحون المؤهلون لتغطية الفجوة المتبقية, responses: { '200': { description: IncidentCandidatesResponse } } }
+  /incidents/{id}/preview:
+    post: { operationId: previewIncidentAssignment, summary: معاينة إسناد بديل للفجوة وأثر النقل على المصدر, responses: { '200': { description: IncidentAssignPreview } } }
+  /incidents/{id}/assign:
+    post: { operationId: assignIncidentReplacement, summary: إسناد بديل للفجوة المتبقية وحالة بانتظار حضور البديل, responses: { '200': { description: IncidentDetail } } }
+  /incidents/{id}/escalate:
+    post: { operationId: escalateIncident, summary: إحالة حادث العجز للمسؤول عند تعذر إيجاد بديل, responses: { '200': { description: IncidentDetail } } }
+  /announcements:
+    get: { operationId: listAnnouncements, summary: قائمة التعليمات الموجهة للمشاهد أو المنشورة ضمن النطاق, responses: { '200': { description: AnnouncementsList } } }
+    post: { operationId: createAnnouncement, summary: نشر تعليم لجمهور محدد مع فحص تغيّر الجمهور, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/preview:
+    post: { operationId: previewAnnouncementAudience, summary: معاينة الجمهور المستهدف وبصمته قبل الإرسال, responses: { '200': { description: AnnouncementAudiencePreview } } }
+  /announcements/{id}:
+    get: { operationId: getAnnouncement, summary: تفاصيل تعليم للمستلم أو المصرح له, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/{id}/read:
+    post: { operationId: readAnnouncement, summary: تثبيت أول فتح صريح للتعليم مرة واحدة, responses: { '204': { description: Done } } }
+  /announcements/{id}/corrections:
+    post: { operationId: createAnnouncementCorrection, summary: نشر تصحيح مرتبط دون تعديل النص الأصلي أو قراءاته, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/{id}/pin:
+    post: { operationId: pinAnnouncement, summary: تثبيت أو إلغاء تثبيت تعليم, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/{id}/archive:
+    post: { operationId: archiveAnnouncement, summary: أرشفة تعليم دون حذف التاريخ, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/{id}/recipients:
+    get: { operationId: getAnnouncementRecipients, summary: إحصاءات الفتح وقائمة المستلمين للمخوّل فقط, responses: { '200': { description: AnnouncementRecipients } } }
+
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
