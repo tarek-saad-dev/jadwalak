@@ -6,6 +6,7 @@ import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
+import '../../../core/utils/xlsx_web_helper.dart';
 import '../../shared/widgets/common_widgets.dart';
 
 /// Supervisor Entry 2 — الجدول (15-Day Schedule Management, Leave Quotas, Excel Import Preview).
@@ -669,6 +670,231 @@ class _SupervisorScheduleScreenState
     );
   }
 
+  Widget _buildLiveB5ImportTab(BuildContext context, B1LiveState b1) {
+    final draftPeriods = b1.periods.where((p) => p['status'] == 'draft').toList();
+    final selectedDraft = draftPeriods.isNotEmpty ? draftPeriods.first : null;
+    final batch = b1.activeImportBatch;
+    final summary = batch?['summary'] as Map<String, dynamic>?;
+    final rows = (batch?['rows'] as List? ?? []).cast<Map<String, dynamic>>();
+    final blockingRows = rows.where((r) => r['isBlocking'] == true).toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            title: 'استيراد ملف Excel حقيقي (.xlsx — B5A)',
+            subtitle:
+                'POST /v1/imports • رفع ومراجعة الخلايا وحل التعارضات ثم الاعتماد الذري كمسودة فقط',
+            trailing: FilledButton.icon(
+              onPressed: b1.isOffline || selectedDraft == null
+                  ? null
+                  : () async {
+                      final picked = await pickXlsxFile();
+                      if (picked == null) return;
+                      final res = await ref
+                          .read(b1LiveProvider.notifier)
+                          .uploadXlsxForPreview(
+                            periodId: selectedDraft['id'] as String,
+                            fileName: picked.fileName,
+                            fileBase64: picked.base64,
+                          );
+                      if (!context.mounted) return;
+                      if (res.error != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(res.error!), backgroundColor: AppColors.danger),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('تم تحليل ${picked.fileName} في دفعة معاينة معزولة (دون تعديل الجدول).'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      }
+                    },
+              icon: const Icon(Icons.upload_file_rounded, size: 18),
+              label: const Text('رفع ملف .xlsx للمعاينة'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (selectedDraft == null)
+            const StateNoticeCard(
+              icon: Icons.edit_calendar_rounded,
+              title: 'أنشئ فترة مسودة أولًا للاستيراد',
+              message: 'يُمنع الاستيراد فوق فترة منشورة أو مقفلة. انتقل لمحرر الجدول (B2) وأنشئ فترة مسودة.',
+              tone: SemanticTone.warning,
+            )
+          else if (batch == null)
+            StateNoticeCard(
+              icon: Icons.table_view_rounded,
+              title: 'جاهز لاستيراد .xlsx إلى مسودة: ${selectedDraft['name']}',
+              message:
+                  'يدعم نظامي التواريخ 1900 و1904، الخلايا المدمجة للنقاط، الأوقات المخصصة وعبور منتصف الليل، مع فحص أمني كامل ومنع الماكرو والصيغ.',
+              tone: SemanticTone.info,
+            )
+          else ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'الدفعة: ${batch['fileName']} (${batch['sheetName']})',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        StatusBadge(
+                          label: '${batch['status']} • v${batch['version']} • نظام ${batch['dateSystem']}',
+                          tone: batch['status'] == 'committed'
+                              ? SemanticTone.success
+                              : blockingRows.isNotEmpty
+                                  ? SemanticTone.danger
+                                  : SemanticTone.turquoise,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (summary != null)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          StatusBadge(
+                            label: 'عاملون مختلفون: ${summary['uniqueEmployeesCount']}',
+                            tone: SemanticTone.info,
+                            compact: true,
+                          ),
+                          StatusBadge(
+                            label: 'تكليفات عمل: ${summary['workAssignmentsCount']}',
+                            tone: SemanticTone.turquoise,
+                            compact: true,
+                          ),
+                          StatusBadge(
+                            label: 'راحة: ${summary['restDaysCount']} • بدل: ${summary['badalReviewCount']}',
+                            tone: SemanticTone.neutral,
+                            compact: true,
+                          ),
+                          StatusBadge(
+                            label: 'موانع الحفظ: ${summary['blockingIssuesCount']}',
+                            tone: ((summary['blockingIssuesCount'] as num?)?.toInt() ?? 0) > 0
+                                ? SemanticTone.danger
+                                : SemanticTone.success,
+                            compact: true,
+                          ),
+                          StatusBadge(
+                            label: 'عجز النشر المتوقع: ${summary['publishDeficitMinutes']} دقيقة',
+                            tone: ((summary['publishDeficitMinutes'] as num?)?.toInt() ?? 0) > 0
+                                ? SemanticTone.warning
+                                : SemanticTone.success,
+                            compact: true,
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        if (batch['status'] != 'committed')
+                          FilledButton.icon(
+                            onPressed: b1.isOffline || blockingRows.isNotEmpty
+                                ? null
+                                : () async {
+                                    final err = await ref
+                                        .read(b1LiveProvider.notifier)
+                                        .commitActiveImport();
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          err ?? 'تم اعتماد دفعة Excel كمسودة في PostgreSQL بنجاح.',
+                                        ),
+                                        backgroundColor: err == null ? AppColors.success : AppColors.danger,
+                                      ),
+                                    );
+                                  },
+                            icon: const Icon(Icons.check_circle_rounded, size: 17),
+                            label: const Text('اعتماد الدفعة كمسودة'),
+                          ),
+                        if (batch['status'] != 'committed')
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final err = await ref
+                                  .read(b1LiveProvider.notifier)
+                                  .cancelActiveImport();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(err ?? 'تم إلغاء دفعة المعاينة دون أي تعديل تشغيلي.')),
+                              );
+                            },
+                            icon: const Icon(Icons.cancel_outlined, size: 17),
+                            label: const Text('إلغاء الدفعة'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (blockingRows.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              SectionHeader(
+                title: 'خلايا تحتاج مراجعة صريحة (${blockingRows.length})',
+                subtitle: 'يُمنع الاعتماد حتى حل جميع الخلايا المعلّقة أدناه',
+              ),
+              const SizedBox(height: 8),
+              ...blockingRows.map((r) {
+                final rowId = r['id'] as String;
+                final cls = r['classification'] as String? ?? '';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      title: Text('${r['cellRef']} — ${r['rawValue']}'),
+                      subtitle: Text(r['issueMessageAr'] as String? ?? cls),
+                      trailing: OutlinedButton(
+                        onPressed: b1.isOffline
+                            ? null
+                            : () async {
+                                final err = await ref
+                                    .read(b1LiveProvider.notifier)
+                                    .resolveImportRows(
+                                      batchId: batch['id'] as String,
+                                      expectedVersion: (batch['version'] as num).toInt(),
+                                      resolutions: [
+                                        {
+                                          'rowId': rowId,
+                                          'action': cls == 'badal' ? 'ignore_badal' : 'skip',
+                                          'note': 'مراجعة يدوية من المشرف',
+                                        },
+                                      ],
+                                    );
+                                if (context.mounted && err != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(err), backgroundColor: AppColors.danger),
+                                  );
+                                }
+                              },
+                        child: Text(cls == 'badal' ? 'تجاوز البدل بلا خصم' : 'استبعاد الخلية'),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildLiveB2ScheduleEditor(BuildContext context) {
     final b1 = ref.watch(b1LiveProvider);
     final detail = b1.selectedPeriodDetail;
@@ -727,17 +953,8 @@ class _SupervisorScheduleScreenState
         Expanded(
           child: _subTab == 1
               ? _buildLiveB3QuotasTab(context, b1)
-              : _subTab != 0
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: StateNoticeCard(
-                          icon: Icons.schedule_rounded,
-                          title: 'غير متاح في هذه النسخة (B3)',
-                          message: 'استيراد وتصدير Excel الفعلي مجدول في الدفعة B5.',
-                        ),
-                      ),
-                    )
+              : _subTab == 2
+                  ? _buildLiveB5ImportTab(context, b1)
                   : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(

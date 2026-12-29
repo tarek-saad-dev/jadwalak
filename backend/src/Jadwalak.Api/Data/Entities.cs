@@ -441,6 +441,98 @@ public sealed class OutboxEvent
     public int Attempts { get; set; }
     public DateTimeOffset NextAttemptAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    // B5C delivery engine columns
+    public Guid? RecipientAccountId { get; set; }
+    public string Channel { get; set; } = "local_test";
+    public string? LogicalSlot { get; set; }
+    public string? LeaseOwner { get; set; }
+    public DateTimeOffset? LeasedUntil { get; set; }
+    public int MaxAttempts { get; set; } = 3;
+    public string ProviderStatus { get; set; } = "pending";
+    public string? LastError { get; set; }
+    public DateTimeOffset? DeliveredAt { get; set; }
+}
+
+public sealed class DeliveryAttemptLog
+{
+    public Guid Id { get; set; }
+    public Guid OutboxEventId { get; set; }
+    public int AttemptNumber { get; set; }
+    public string WorkerId { get; set; } = string.Empty;
+    public string Outcome { get; set; } = string.Empty;
+    public string? ErrorCode { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+public sealed class ImportBatch
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid PeriodId { get; set; }
+    public long ExpectedPeriodVersion { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public string FileSha256 { get; set; } = string.Empty;
+    public string SheetName { get; set; } = string.Empty;
+    public string ParserVersion { get; set; } = "b5-openxml-1.0";
+    public int DateSystem { get; set; } = 1900;
+    public string Status { get; set; } = "preview"; // preview | resolved | committed | cancelled | failed
+    public long Version { get; set; } = 1;
+    public string SummaryJson { get; set; } = "{}";
+    public DateTimeOffset? CommittedAt { get; set; }
+    public Guid? CommittedByAccountId { get; set; }
+    public Guid CreatedByAccountId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
+public sealed class ImportRow
+{
+    public Guid Id { get; set; }
+    public Guid BatchId { get; set; }
+    public string SheetName { get; set; } = string.Empty;
+    public string CellRef { get; set; } = string.Empty;
+    public int RowIndex { get; set; }
+    public int ColIndex { get; set; }
+    public string RawValue { get; set; } = string.Empty;
+    public string Classification { get; set; } = string.Empty;
+    public DateOnly? WorkDate { get; set; }
+    public Guid? LocationId { get; set; }
+    public Guid? TemplateId { get; set; }
+    public DateTimeOffset? StartAt { get; set; }
+    public DateTimeOffset? EndAt { get; set; }
+    public bool IsCustom { get; set; }
+    public Guid? ResolvedEmployeeId { get; set; }
+    public string? ResolutionAction { get; set; }
+    public string? ResolutionNote { get; set; }
+    public bool IsBlocking { get; set; }
+    public string? IssueMessageAr { get; set; }
+}
+
+public sealed class EmployeeNameMapping
+{
+    public Guid FacilityId { get; set; }
+    public string NormalizedName { get; set; } = string.Empty;
+    public Guid EmployeeId { get; set; }
+    public Guid ApprovedByAccountId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class ExportJob
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid? PeriodId { get; set; }
+    public DateOnly FromDate { get; set; }
+    public DateOnly ToDate { get; set; }
+    public long SourceVersion { get; set; } = 1;
+    public string FileName { get; set; } = string.Empty;
+    public string FileSha256 { get; set; } = string.Empty;
+    public byte[]? FileBytes { get; set; }
+    public string ReconciliationJson { get; set; } = "{}";
+    public string Status { get; set; } = "ready"; // ready | expired | failed
+    public Guid CreatedByAccountId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
 }
 
 public sealed class ViewerRevision

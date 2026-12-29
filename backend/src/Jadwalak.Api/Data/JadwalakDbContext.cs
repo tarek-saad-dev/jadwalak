@@ -37,6 +37,11 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
     public DbSet<IncidentEvent> IncidentEvents => Set<IncidentEvent>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<AnnouncementRecipient> AnnouncementRecipients => Set<AnnouncementRecipient>();
+    public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
+    public DbSet<ImportRow> ImportRows => Set<ImportRow>();
+    public DbSet<EmployeeNameMapping> EmployeeNameMappings => Set<EmployeeNameMapping>();
+    public DbSet<ExportJob> ExportJobs => Set<ExportJob>();
+    public DbSet<DeliveryAttemptLog> DeliveryAttemptLogs => Set<DeliveryAttemptLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -536,6 +541,111 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.RecipientAccountId).HasColumnName("recipient_account_id");
             e.Property(x => x.DeliveredAt).HasColumnName("delivered_at");
             e.Property(x => x.FirstReadAt).HasColumnName("first_read_at");
+        });
+
+        b.Entity<OutboxEvent>(e =>
+        {
+            e.Property(x => x.RecipientAccountId).HasColumnName("recipient_account_id");
+            e.Property(x => x.Channel).HasColumnName("channel");
+            e.Property(x => x.LogicalSlot).HasColumnName("logical_slot");
+            e.Property(x => x.LeaseOwner).HasColumnName("lease_owner");
+            e.Property(x => x.LeasedUntil).HasColumnName("leased_until");
+            e.Property(x => x.MaxAttempts).HasColumnName("max_attempts");
+            e.Property(x => x.ProviderStatus).HasColumnName("provider_status");
+            e.Property(x => x.LastError).HasColumnName("last_error");
+            e.Property(x => x.DeliveredAt).HasColumnName("delivered_at");
+        });
+
+        b.Entity<DeliveryAttemptLog>(e =>
+        {
+            e.ToTable("delivery_attempt_log");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.OutboxEventId).HasColumnName("outbox_event_id");
+            e.Property(x => x.AttemptNumber).HasColumnName("attempt_number");
+            e.Property(x => x.WorkerId).HasColumnName("worker_id");
+            e.Property(x => x.Outcome).HasColumnName("outcome");
+            e.Property(x => x.ErrorCode).HasColumnName("error_code");
+            e.Property(x => x.At).HasColumnName("at");
+        });
+
+        b.Entity<ImportBatch>(e =>
+        {
+            e.ToTable("import_batch");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.ExpectedPeriodVersion).HasColumnName("expected_period_version");
+            e.Property(x => x.FileName).HasColumnName("file_name");
+            e.Property(x => x.FileSha256).HasColumnName("file_sha256");
+            e.Property(x => x.SheetName).HasColumnName("sheet_name");
+            e.Property(x => x.ParserVersion).HasColumnName("parser_version");
+            e.Property(x => x.DateSystem).HasColumnName("date_system");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.SummaryJson).HasColumnName("summary_json");
+            e.Property(x => x.CommittedAt).HasColumnName("committed_at");
+            e.Property(x => x.CommittedByAccountId).HasColumnName("committed_by_account_id");
+            e.Property(x => x.CreatedByAccountId).HasColumnName("created_by_account_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+        });
+
+        b.Entity<ImportRow>(e =>
+        {
+            e.ToTable("import_row");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.BatchId).HasColumnName("batch_id");
+            e.Property(x => x.SheetName).HasColumnName("sheet_name");
+            e.Property(x => x.CellRef).HasColumnName("cell_ref");
+            e.Property(x => x.RowIndex).HasColumnName("row_index");
+            e.Property(x => x.ColIndex).HasColumnName("col_index");
+            e.Property(x => x.RawValue).HasColumnName("raw_value");
+            e.Property(x => x.Classification).HasColumnName("classification");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.TemplateId).HasColumnName("template_id");
+            e.Property(x => x.StartAt).HasColumnName("start_at");
+            e.Property(x => x.EndAt).HasColumnName("end_at");
+            e.Property(x => x.IsCustom).HasColumnName("is_custom");
+            e.Property(x => x.ResolvedEmployeeId).HasColumnName("resolved_employee_id");
+            e.Property(x => x.ResolutionAction).HasColumnName("resolution_action");
+            e.Property(x => x.ResolutionNote).HasColumnName("resolution_note");
+            e.Property(x => x.IsBlocking).HasColumnName("is_blocking");
+            e.Property(x => x.IssueMessageAr).HasColumnName("issue_message_ar");
+        });
+
+        b.Entity<EmployeeNameMapping>(e =>
+        {
+            e.ToTable("employee_name_mapping");
+            e.HasKey(x => new { x.FacilityId, x.NormalizedName });
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.NormalizedName).HasColumnName("normalized_name");
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.ApprovedByAccountId).HasColumnName("approved_by_account_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<ExportJob>(e =>
+        {
+            e.ToTable("export_job");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.FromDate).HasColumnName("from_date");
+            e.Property(x => x.ToDate).HasColumnName("to_date");
+            e.Property(x => x.SourceVersion).HasColumnName("source_version");
+            e.Property(x => x.FileName).HasColumnName("file_name");
+            e.Property(x => x.FileSha256).HasColumnName("file_sha256");
+            e.Property(x => x.FileBytes).HasColumnName("file_bytes");
+            e.Property(x => x.ReconciliationJson).HasColumnName("reconciliation_json");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.CreatedByAccountId).HasColumnName("created_by_account_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
         });
     }
 }

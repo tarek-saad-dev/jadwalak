@@ -19,6 +19,7 @@ public static class B1SchemaMigrator
         await ApplyMigration002Async(db, ct);
         await ApplyMigration003Async(db, ct);
         await ApplyMigration004Async(db, ct);
+        await ApplyMigration005Async(db, ct);
     }
 
     public static async Task ApplyMigration001OnlyAsync(JadwalakDbContext db, CancellationToken ct = default)
@@ -599,6 +600,124 @@ public static class B1SchemaMigrator
                 ADD COLUMN IF NOT EXISTS announcement_id UUID REFERENCES announcement(id) ON DELETE RESTRICT;
 
             INSERT INTO schema_migrations(id) VALUES ('0004_b4_attendance_announcements_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    public static async Task ApplyMigration005Async(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0005_b5_excel_reports_delivery_schema'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS import_batch (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                period_id UUID NOT NULL REFERENCES schedule_period(id) ON DELETE RESTRICT,
+                expected_period_version BIGINT NOT NULL,
+                file_name TEXT NOT NULL,
+                file_sha256 TEXT NOT NULL,
+                sheet_name TEXT NOT NULL,
+                parser_version TEXT NOT NULL DEFAULT 'b5-openxml-1.0',
+                date_system INT NOT NULL DEFAULT 1900 CHECK (date_system IN (1900, 1904)),
+                status TEXT NOT NULL CHECK (status IN ('preview','resolved','committed','cancelled','failed')),
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                summary_json TEXT NOT NULL DEFAULT '{{}}',
+                committed_at TIMESTAMPTZ,
+                committed_by_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                created_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_import_batch_fac_period
+                ON import_batch(facility_id, period_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS import_row (
+                id UUID PRIMARY KEY,
+                batch_id UUID NOT NULL REFERENCES import_batch(id) ON DELETE RESTRICT,
+                sheet_name TEXT NOT NULL,
+                cell_ref TEXT NOT NULL,
+                row_index INT NOT NULL,
+                col_index INT NOT NULL,
+                raw_value TEXT NOT NULL,
+                classification TEXT NOT NULL,
+                work_date DATE,
+                location_id UUID REFERENCES location(id) ON DELETE RESTRICT,
+                template_id UUID REFERENCES shift_template(id) ON DELETE RESTRICT,
+                start_at TIMESTAMPTZ,
+                end_at TIMESTAMPTZ,
+                is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+                resolved_employee_id UUID REFERENCES employee(id) ON DELETE RESTRICT,
+                resolution_action TEXT,
+                resolution_note TEXT,
+                is_blocking BOOLEAN NOT NULL DEFAULT FALSE,
+                issue_message_ar TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_import_row_batch
+                ON import_row(batch_id, row_index, col_index);
+
+            CREATE TABLE IF NOT EXISTS employee_name_mapping (
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                normalized_name TEXT NOT NULL,
+                employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                approved_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (facility_id, normalized_name)
+            );
+
+            CREATE TABLE IF NOT EXISTS export_job (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                period_id UUID REFERENCES schedule_period(id) ON DELETE RESTRICT,
+                from_date DATE NOT NULL,
+                to_date DATE NOT NULL,
+                source_version BIGINT NOT NULL DEFAULT 1,
+                file_name TEXT NOT NULL,
+                file_sha256 TEXT NOT NULL,
+                file_bytes BYTEA,
+                reconciliation_json TEXT NOT NULL DEFAULT '{{}}',
+                status TEXT NOT NULL CHECK (status IN ('ready','expired','failed')),
+                created_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_export_job_fac_created
+                ON export_job(facility_id, created_at DESC);
+
+            ALTER TABLE outbox_event
+                ADD COLUMN IF NOT EXISTS recipient_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'local_test',
+                ADD COLUMN IF NOT EXISTS logical_slot TEXT,
+                ADD COLUMN IF NOT EXISTS lease_owner TEXT,
+                ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS max_attempts INT NOT NULL DEFAULT 3,
+                ADD COLUMN IF NOT EXISTS provider_status TEXT NOT NULL DEFAULT 'pending',
+                ADD COLUMN IF NOT EXISTS last_error TEXT,
+                ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_outbox_dedup
+                ON outbox_event(event_key, recipient_account_id, channel)
+                WHERE recipient_account_id IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS delivery_attempt_log (
+                id UUID PRIMARY KEY,
+                outbox_event_id UUID NOT NULL REFERENCES outbox_event(id) ON DELETE RESTRICT,
+                attempt_number INT NOT NULL,
+                worker_id TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                error_code TEXT,
+                at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_delivery_attempt_outbox
+                ON delivery_attempt_log(outbox_event_id, at DESC);
+
+            INSERT INTO schema_migrations(id) VALUES ('0005_b5_excel_reports_delivery_schema');
             """, ct);
 
         await tx.CommitAsync(ct);

@@ -64,6 +64,44 @@ public sealed class ToggleableB4FaultInjector : IB4FaultInjector
     }
 }
 
+public sealed class ToggleableB5FaultInjector : IB5FaultInjector
+{
+    public bool ShouldThrow { get; set; }
+
+    public void AfterFirstImportAssignmentInsert(Guid batchId)
+    {
+        if (ShouldThrow)
+            throw new InvalidOperationException($"Injected B5 Scenario-10 mid-transaction failure for import {batchId}");
+    }
+}
+
+public sealed class ToggleableDeliveryAdapter : INotificationDeliveryAdapter
+{
+    public int FailNextRetryableCount { get; set; }
+    public bool ForcePermanentFailure { get; set; }
+    public int AcceptedCallsCount => _acceptedCalls;
+    private int _acceptedCalls;
+
+    public Task<DeliveryAdapterResult> DeliverAsync(
+        Guid outboxEventId,
+        Guid recipientAccountId,
+        string eventType,
+        string channel,
+        string payloadJson,
+        CancellationToken ct = default)
+    {
+        if (ForcePermanentFailure)
+            return Task.FromResult(new DeliveryAdapterResult(false, false, "failed_permanent", "SIMULATED_PERMANENT_ERROR"));
+        if (FailNextRetryableCount > 0)
+        {
+            FailNextRetryableCount--;
+            return Task.FromResult(new DeliveryAdapterResult(false, true, "retrying", "SIMULATED_TRANSIENT_503"));
+        }
+        Interlocked.Increment(ref _acceptedCalls);
+        return Task.FromResult(new DeliveryAdapterResult(true, false, "accepted_local"));
+    }
+}
+
 public sealed class B1TestFactory : WebApplicationFactory<Program>
 {
     public const string TestConnStr =
@@ -75,6 +113,8 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
     public ToggleableB2FaultInjector B2FaultInjector { get; } = new();
     public ToggleableB3FaultInjector B3FaultInjector { get; } = new();
     public ToggleableB4FaultInjector B4FaultInjector { get; } = new();
+    public ToggleableB5FaultInjector B5FaultInjector { get; } = new();
+    public ToggleableDeliveryAdapter DeliveryAdapter { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -93,6 +133,10 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
             services.AddSingleton<IB3FaultInjector>(B3FaultInjector);
             services.RemoveAll<IB4FaultInjector>();
             services.AddSingleton<IB4FaultInjector>(B4FaultInjector);
+            services.RemoveAll<IB5FaultInjector>();
+            services.AddSingleton<IB5FaultInjector>(B5FaultInjector);
+            services.RemoveAll<INotificationDeliveryAdapter>();
+            services.AddSingleton<INotificationDeliveryAdapter>(DeliveryAdapter);
         });
     }
 

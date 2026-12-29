@@ -1,0 +1,113 @@
+openapi: 3.0.3
+info:
+  title: Jadwalak | B1 + B2 + B3 + B4 + B5
+  version: 5.0.0
+  description: >
+    Extends Jadwalak B1+B2+B3+B4 (70 operations under /v1) with B5A real XLSX import,
+    B5B operational reports + XLSX export + reconciliation, and B5C local outbox delivery
+    engine & status reporting (81 total operations).
+servers:
+  - url: /v1
+security:
+  - session: []
+paths:
+  # --- B1 (16) ---
+  /auth/challenges: { post: { operationId: challenge, security: [], responses: { '200': { description: Challenge } } } }
+  /auth/verify: { post: { operationId: verify, security: [], responses: { '200': { description: Session } } } }
+  /auth/logout: { post: { operationId: logout, responses: { '204': { description: Done } } } }
+  /me: { get: { operationId: me, responses: { '200': { description: Identity } } } }
+  /me/schedule: { get: { operationId: mySchedule, responses: { '200': { description: Schedule } } } }
+  /me/revision: { get: { operationId: revision, responses: { '200': { description: Revision } } } }
+  /assignments/{id}/swap-candidates: { get: { operationId: candidates, responses: { '200': { description: Candidates } } } }
+  /swaps:
+    post: { operationId: requestSwap, responses: { '200': { description: Swap } } }
+    get: { operationId: listSwaps, responses: { '200': { description: Swaps } } }
+  /swaps/{id}: { get: { operationId: getSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/reply: { post: { operationId: replySwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/decision: { post: { operationId: decideSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/cancel: { post: { operationId: cancelSwap, responses: { '200': { description: Swap } } } }
+  /notifications: { get: { operationId: alerts, responses: { '200': { description: Alerts } } } }
+  /notifications/{id}/read: { post: { operationId: readAlert, responses: { '204': { description: Done } } } }
+  /roster: { get: { operationId: roster, responses: { '200': { description: Roster } } } }
+
+  # --- B2 (21) ---
+  /employees:
+    get: { operationId: listEmployees, responses: { '200': { description: Employees } } }
+    post: { operationId: createEmployee, responses: { '200': { description: Employee } } }
+  /employees/{id}:
+    get: { operationId: getEmployee, responses: { '200': { description: Employee } } }
+    patch: { operationId: updateEmployee, responses: { '200': { description: Employee } } }
+  /employees/{id}/qualifications: { put: { operationId: upsertQualification, responses: { '200': { description: Qualification } } } }
+  /employees/{id}/impact: { post: { operationId: employeeImpact, responses: { '200': { description: Impact } } } }
+  /accounts:
+    get: { operationId: listAccounts, responses: { '200': { description: Accounts } } }
+    post: { operationId: createAccount, responses: { '200': { description: Account } } }
+  /accounts/{id}: { patch: { operationId: updateAccount, responses: { '200': { description: Account } } } }
+  /accounts/{id}/revoke-sessions: { post: { operationId: revokeSessions, responses: { '204': { description: Done } } } }
+  /locations:
+    get: { operationId: listLocations, responses: { '200': { description: Locations } } }
+    post: { operationId: createLocation, responses: { '200': { description: Location } } }
+  /locations/{id}: { patch: { operationId: updateLocation, responses: { '200': { description: Location } } } }
+  /shift-templates:
+    get: { operationId: listShiftTemplates, responses: { '200': { description: Templates } } }
+    post: { operationId: createShiftTemplate, responses: { '200': { description: Template } } }
+  /shift-templates/{id}: { patch: { operationId: updateShiftTemplate, responses: { '200': { description: Template } } } }
+  /periods:
+    get: { operationId: listPeriods, responses: { '200': { description: Periods } } }
+    post: { operationId: createPeriod, responses: { '200': { description: Period } } }
+  /periods/{id}: { get: { operationId: getPeriod, responses: { '200': { description: PeriodDetail } } } }
+  /periods/{id}/changes: { post: { operationId: applyPeriodChanges, responses: { '200': { description: ChangesResult } } } }
+  /periods/{id}/publish: { post: { operationId: publishPeriod, responses: { '200': { description: Period } } } }
+  /periods/{id}/lock: { post: { operationId: lockPeriod, responses: { '200': { description: Period } } } }
+  /periods/{id}/candidates: { get: { operationId: periodCandidates, responses: { '200': { description: Candidates } } } }
+  /coverage: { get: { operationId: getCoverage, responses: { '200': { description: Coverage } } } }
+
+  # --- B3 (16 including GET /leave-reversals) ---
+  /quotas:
+    get: { operationId: listQuotas, responses: { '200': { description: Quotas } } }
+    post: { operationId: createQuota, responses: { '200': { description: Quota } } }
+  /quotas/{id}: { put: { operationId: updateQuota, responses: { '200': { description: Quota } } } }
+  /me/leave-calendar: { get: { operationId: myLeaveCalendar, responses: { '200': { description: LeaveCalendar } } } }
+  /leaves:
+    get: { operationId: listLeaves, responses: { '200': { description: Leaves } } }
+    post: { operationId: createLeave, responses: { '200': { description: Leave } } }
+  /leaves/{id}: { get: { operationId: getLeave, responses: { '200': { description: Leave } } } }
+  /leaves/{id}/preview: { post: { operationId: previewLeave, responses: { '200': { description: LeavePreview } } } }
+  /leaves/{id}/decision: { post: { operationId: decideLeave, responses: { '200': { description: Leave } } } }
+  /leaves/{id}/cancel: { post: { operationId: cancelLeave, responses: { '200': { description: Leave } } } }
+  /leaves/{id}/reversal: { post: { operationId: requestLeaveReversal, responses: { '200': { description: Reversal } } } }
+  /leave-reversals: { get: { operationId: listLeaveReversals, responses: { '200': { description: Reversals } } } }
+  /leave-reversals/{id}/decision: { post: { operationId: decideLeaveReversal, responses: { '200': { description: Reversal } } } }
+
+  # --- B4 (17) ---
+  /attendance: { get: { operationId: listAttendance, responses: { '200': { description: AttendanceDayReport } } } }
+  /attendance/{intervalId}: { put: { operationId: recordAttendance, responses: { '200': { description: AttendanceMutationResult } } } }
+  /attendance/{intervalId}/corrections: { post: { operationId: correctAttendance, responses: { '200': { description: AttendanceMutationResult } } } }
+  /incidents: { get: { operationId: listIncidents, responses: { '200': { description: IncidentsList } } } }
+  /incidents/{id}/candidates: { get: { operationId: incidentCandidates, responses: { '200': { description: IncidentCandidates } } } }
+  /incidents/{id}/preview: { post: { operationId: previewIncidentAssign, responses: { '200': { description: IncidentAssignPreview } } } }
+  /incidents/{id}/assign: { post: { operationId: assignIncidentReplacement, responses: { '200': { description: IncidentDetail } } } }
+  /incidents/{id}/escalate: { post: { operationId: escalateIncident, responses: { '200': { description: IncidentDetail } } } }
+  /announcements:
+    get: { operationId: listAnnouncements, responses: { '200': { description: AnnouncementsList } } }
+    post: { operationId: createAnnouncement, responses: { '200': { description: AnnouncementDetail } } }
+  /announcements/preview: { post: { operationId: previewAnnouncementAudience, responses: { '200': { description: AnnouncementAudiencePreview } } } }
+  /announcements/{id}: { get: { operationId: getAnnouncement, responses: { '200': { description: AnnouncementDetail } } } }
+  /announcements/{id}/read: { post: { operationId: readAnnouncement, responses: { '204': { description: Done } } } }
+  /announcements/{id}/corrections: { post: { operationId: createAnnouncementCorrection, responses: { '200': { description: AnnouncementDetail } } } }
+  /announcements/{id}/pin: { post: { operationId: pinAnnouncement, responses: { '200': { description: AnnouncementDetail } } } }
+  /announcements/{id}/archive: { post: { operationId: archiveAnnouncement, responses: { '200': { description: AnnouncementDetail } } } }
+  /announcements/{id}/recipients: { get: { operationId: getAnnouncementRecipients, responses: { '200': { description: AnnouncementRecipients } } } }
+
+  # --- B5 (11) ---
+  /imports: { post: { operationId: createImport, summary: Upload and preview XLSX workbook into isolated batch, responses: { '200': { description: ImportBatchDetail } } } }
+  /imports/{id}: { get: { operationId: getImport, summary: Read import batch preview, cell issues, and blockers, responses: { '200': { description: ImportBatchDetail } } } }
+  /imports/{id}/resolutions: { patch: { operationId: patchImportResolutions, summary: Save manual cell resolutions with optimistic batch version, responses: { '200': { description: ImportBatchDetail } } } }
+  /imports/{id}/commit: { post: { operationId: commitImport, summary: Atomically commit resolved batch to draft period only, responses: { '200': { description: ImportBatchDetail } } } }
+  /imports/{id}/cancel: { post: { operationId: cancelImport, summary: Cancel preview import batch without operational changes, responses: { '200': { description: ImportBatchDetail } } } }
+  /reports/summary: { get: { operationId: getReportSummary, summary: Scoped operational KPI summary with exact numerator/denominator definitions, responses: { '200': { description: ReportSummary } } } }
+  /reports/details: { get: { operationId: getReportDetails, summary: Paginated drill-down rows behind operational KPIs, responses: { '200': { description: ReportDetailsPage } } } }
+  /exports: { post: { operationId: createExport, summary: Generate real RTL XLSX workbook and run automatic reconciliation, responses: { '200': { description: ExportJob } } } }
+  /exports/{id}/file: { get: { operationId: downloadExportFile, summary: Download generated XLSX file after scope & authorization check, responses: { '200': { description: XLSX Binary } } } }
+  /exports/{id}/reconciliation: { get: { operationId: getExportReconciliation, summary: Read reconciliation diff report and source version, responses: { '200': { description: ExportReconciliation } } } }
+  /notifications/delivery-status: { get: { operationId: getDeliveryStatus, summary: Read local outbox delivery status and attempt history without private data, responses: { '200': { description: DeliveryStatusList } } } }

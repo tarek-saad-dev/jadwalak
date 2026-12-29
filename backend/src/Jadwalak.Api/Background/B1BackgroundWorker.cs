@@ -23,24 +23,11 @@ public sealed class B1BackgroundWorker(
             {
                 using var scope = scopeFactory.CreateScope();
                 var swapSvc = scope.ServiceProvider.GetRequiredService<SwapAndScheduleService>();
-                var db = scope.ServiceProvider.GetRequiredService<JadwalakDbContext>();
-                var clock = scope.ServiceProvider.GetRequiredService<IClock>();
+                var deliverySvc = scope.ServiceProvider.GetRequiredService<DeliveryEngineService>();
 
                 await swapSvc.ExpireOverdueSwapsAsync(stoppingToken);
-
-                var due = await db.OutboxEvents
-                    .Where(e => e.State == "pending" && e.NextAttemptAt <= clock.UtcNow)
-                    .OrderBy(e => e.CreatedAt)
-                    .Take(25)
-                    .ToListAsync(stoppingToken);
-
-                foreach (var ev in due)
-                {
-                    ev.Attempts += 1;
-                    ev.State = "delivered"; // Dev adapter records delivery without external SMS
-                }
-                if (due.Count > 0)
-                    await db.SaveChangesAsync(stoppingToken);
+                await deliverySvc.RunScheduledRemindersAsync(stoppingToken);
+                await deliverySvc.ProcessDueOutboxBatchAsync($"worker-{Environment.ProcessId}", 25, stoppingToken);
             }
             catch (OperationCanceledException)
             {

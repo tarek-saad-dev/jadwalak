@@ -65,3 +65,37 @@ public sealed class NoOpB4FaultInjector : IB4FaultInjector
 {
     public void AfterIncidentReplacementInsert(Guid incidentId) { }
 }
+
+/// <summary>
+/// Injectable fault hook used by B5 Scenario 10 rollback tests to simulate
+/// a mid-transaction failure during XLSX import commit.
+/// </summary>
+public interface IB5FaultInjector
+{
+    void AfterFirstImportAssignmentInsert(Guid batchId);
+}
+
+public sealed class NoOpB5FaultInjector : IB5FaultInjector
+{
+    public void AfterFirstImportAssignmentInsert(Guid batchId) { }
+}
+
+/// <summary>
+/// Local-only notification delivery adapter (B5C). External providers remain disabled behind configuration.
+/// </summary>
+public sealed record DeliveryAdapterResult(bool Accepted, bool Retryable, string ProviderStatus, string? ErrorCode = null);
+
+public interface INotificationDeliveryAdapter
+{
+    Task<DeliveryAdapterResult> DeliverAsync(Guid outboxEventId, Guid recipientAccountId, string eventType, string channel, string payloadJson, CancellationToken ct = default);
+}
+
+public sealed class LocalTestDeliveryAdapter : INotificationDeliveryAdapter
+{
+    public Task<DeliveryAdapterResult> DeliverAsync(Guid outboxEventId, Guid recipientAccountId, string eventType, string channel, string payloadJson, CancellationToken ct = default)
+    {
+        if (channel != "local_test" && channel != "in_app")
+            return Task.FromResult(new DeliveryAdapterResult(false, false, "external_disabled", "EXTERNAL_CHANNEL_DISABLED"));
+        return Task.FromResult(new DeliveryAdapterResult(true, false, "accepted_local"));
+    }
+}

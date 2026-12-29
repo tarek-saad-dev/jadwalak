@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../utils/arabic_formatters.dart';
 import '../../data/api/b1_api_client.dart';
@@ -33,6 +34,10 @@ class B1LiveState {
     this.attendanceReport,
     this.incidents = const [],
     this.announcements = const [],
+    this.reportSummary,
+    this.deliveryStatus,
+    this.activeImportBatch,
+    this.lastExportJob,
   });
 
   final B1Session? session;
@@ -62,6 +67,10 @@ class B1LiveState {
   final Map<String, dynamic>? attendanceReport;
   final List<Map<String, dynamic>> incidents;
   final List<Map<String, dynamic>> announcements;
+  final Map<String, dynamic>? reportSummary;
+  final Map<String, dynamic>? deliveryStatus;
+  final Map<String, dynamic>? activeImportBatch;
+  final Map<String, dynamic>? lastExportJob;
 
   bool get isSignedIn => session != null;
 
@@ -100,6 +109,11 @@ class B1LiveState {
     Map<String, dynamic>? attendanceReport,
     List<Map<String, dynamic>>? incidents,
     List<Map<String, dynamic>>? announcements,
+    Map<String, dynamic>? reportSummary,
+    Map<String, dynamic>? deliveryStatus,
+    Map<String, dynamic>? activeImportBatch,
+    bool clearImportBatch = false,
+    Map<String, dynamic>? lastExportJob,
   }) {
     return B1LiveState(
       session: clearSession ? null : (session ?? this.session),
@@ -133,6 +147,10 @@ class B1LiveState {
       attendanceReport: attendanceReport ?? this.attendanceReport,
       incidents: incidents ?? this.incidents,
       announcements: announcements ?? this.announcements,
+      reportSummary: reportSummary ?? this.reportSummary,
+      deliveryStatus: deliveryStatus ?? this.deliveryStatus,
+      activeImportBatch: clearImportBatch ? null : (activeImportBatch ?? this.activeImportBatch),
+      lastExportJob: lastExportJob ?? this.lastExportJob,
     );
   }
 }
@@ -281,6 +299,8 @@ class B1LiveController extends Notifier<B1LiveState> {
         final rosterRes = await _api.getRoster(s.accessToken, date: activeDate);
         final attendanceReport = await _api.getAttendanceDay(s.accessToken, date: activeDate);
         final incidents = await _api.listIncidents(s.accessToken, date: activeDate);
+        final reportSummary = await _api.getReportSummary(s.accessToken, from: from, to: to);
+        final deliveryStatus = await _api.getDeliveryStatus(s.accessToken);
         final empsRes = await _api.listEmployees(s.accessToken);
         final accounts = s.identity.role == 'admin'
             ? await _api.listAccounts(s.accessToken)
@@ -317,6 +337,8 @@ class B1LiveController extends Notifier<B1LiveState> {
           attendanceReport: attendanceReport,
           incidents: incidents,
           announcements: announcements,
+          reportSummary: reportSummary,
+          deliveryStatus: deliveryStatus,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
@@ -1030,6 +1052,141 @@ class B1LiveController extends Notifier<B1LiveState> {
     if (token == null) return null;
     try {
       return await _api.getAnnouncementRecipients(token, announcementId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // --- B5 Controller Methods ---
+
+  Future<({Map<String, dynamic>? batch, String? error})> uploadXlsxForPreview({
+    required String periodId,
+    required String fileName,
+    required String fileBase64,
+    String? sheetName,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) {
+      return (batch: null, error: 'لا يمكن رفع الملف أثناء انقطاع الاتصال.');
+    }
+    try {
+      final batch = await _api.createImport(
+        token,
+        periodId: periodId,
+        fileName: fileName,
+        fileBase64: fileBase64,
+        sheetName: sheetName,
+      );
+      state = state.copyWith(activeImportBatch: batch);
+      return (batch: batch, error: null);
+    } on B1ApiException catch (e) {
+      return (batch: null, error: e.messageAr);
+    } catch (_) {
+      return (batch: null, error: 'تعذّر قراءة ملف Excel.');
+    }
+  }
+
+  Future<String?> resolveImportRows({
+    required String batchId,
+    required int expectedVersion,
+    required List<Map<String, dynamic>> resolutions,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      final updated = await _api.patchImportResolutions(
+        token,
+        batchId: batchId,
+        expectedVersion: expectedVersion,
+        resolutions: resolutions,
+      );
+      state = state.copyWith(activeImportBatch: updated);
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر حفظ قرارات المراجعة.';
+    }
+  }
+
+  Future<String?> commitActiveImport() async {
+    final token = state.session?.accessToken;
+    final batch = state.activeImportBatch;
+    if (token == null || batch == null || state.isOffline) {
+      return 'لا يمكن الاعتماد أثناء انقطاع الاتصال.';
+    }
+    try {
+      final committed = await _api.commitImport(
+        token,
+        batchId: batch['id'] as String,
+        expectedVersion: (batch['version'] as num).toInt(),
+        expectedPeriodVersion: (batch['expectedPeriodVersion'] as num).toInt(),
+      );
+      state = state.copyWith(activeImportBatch: committed);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر اعتماد دفعة الاستيراد.';
+    }
+  }
+
+  Future<String?> cancelActiveImport() async {
+    final token = state.session?.accessToken;
+    final batch = state.activeImportBatch;
+    if (token == null || batch == null) return null;
+    try {
+      await _api.cancelImport(token, batch['id'] as String);
+      state = state.copyWith(clearImportBatch: true);
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إلغاء الدفعة.';
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchReportDetails({String? category, int page = 1}) async {
+    final token = state.session?.accessToken;
+    if (token == null) return null;
+    try {
+      final now = DateTime.now();
+      return await _api.getReportDetails(
+        token,
+        from: ArabicFormatters.dateKey(now.subtract(const Duration(days: 15))),
+        to: ArabicFormatters.dateKey(now.add(const Duration(days: 30))),
+        category: category,
+        page: page,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({Map<String, dynamic>? job, String? error})> generateXlsxExport({
+    String? periodId,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) {
+      return (job: null, error: 'لا يمكن التصدير أثناء انقطاع الاتصال.');
+    }
+    try {
+      final job = await _api.createExport(token, periodId: periodId);
+      state = state.copyWith(lastExportJob: job);
+      return (job: job, error: null);
+    } on B1ApiException catch (e) {
+      return (job: null, error: e.messageAr);
+    } catch (_) {
+      return (job: null, error: 'تعذّر توليد ملف التصدير.');
+    }
+  }
+
+  Future<Uint8List?> downloadExportBytes(String exportId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return null;
+    try {
+      return await _api.downloadExportFile(token, exportId);
     } catch (_) {
       return null;
     }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 /// Error returned by B1 API matching `Problem` schema in Jadwalak-B1.openapi.yaml.
@@ -1241,6 +1242,168 @@ class B1ApiClient {
   ) async {
     final res = await _client.get(
       Uri.parse('$baseUrl/announcements/$announcementId/recipients'),
+      headers: _headers(token: token),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  // ===========================================================================
+  // B5 APIs — Real XLSX Import (B5A), Reports + Export + Reconciliation (B5B),
+  // and Local Outbox Delivery Engine Status (B5C)
+  // ===========================================================================
+
+  Future<Map<String, dynamic>> createImport(
+    String token, {
+    required String periodId,
+    required String fileName,
+    required String fileBase64,
+    String? sheetName,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/imports'),
+      headers: _headers(token: token),
+      body: jsonEncode({
+        'periodId': periodId,
+        'fileName': fileName,
+        'fileBase64': fileBase64,
+        'sheetName': ?sheetName,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getImport(String token, String batchId) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/imports/$batchId'),
+      headers: _headers(token: token),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> patchImportResolutions(
+    String token, {
+    required String batchId,
+    required int expectedVersion,
+    required List<Map<String, dynamic>> resolutions,
+  }) async {
+    final res = await _client.patch(
+      Uri.parse('$baseUrl/imports/$batchId/resolutions'),
+      headers: _headers(token: token),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'resolutions': resolutions,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> commitImport(
+    String token, {
+    required String batchId,
+    required int expectedVersion,
+    required int expectedPeriodVersion,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/imports/$batchId/commit'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'expectedVersion': expectedVersion,
+        'expectedPeriodVersion': expectedPeriodVersion,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> cancelImport(String token, String batchId) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/imports/$batchId/cancel'),
+      headers: _headers(token: token),
+      body: '{}',
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getReportSummary(
+    String token, {
+    String? from,
+    String? to,
+    String? locationId,
+    String? periodId,
+  }) async {
+    final params = <String, String>{
+      'from': ?from,
+      'to': ?to,
+      'locationId': ?locationId,
+      'periodId': ?periodId,
+    };
+    final uri = Uri.parse('$baseUrl/reports/summary').replace(
+      queryParameters: params.isEmpty ? null : params,
+    );
+    final res = await _client.get(uri, headers: _headers(token: token));
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getReportDetails(
+    String token, {
+    String? from,
+    String? to,
+    String? category,
+    int page = 1,
+    int pageSize = 50,
+  }) async {
+    final params = <String, String>{
+      'from': ?from,
+      'to': ?to,
+      'category': ?category,
+      'page': '$page',
+      'pageSize': '$pageSize',
+    };
+    final uri = Uri.parse('$baseUrl/reports/details').replace(queryParameters: params);
+    final res = await _client.get(uri, headers: _headers(token: token));
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createExport(
+    String token, {
+    String? periodId,
+    String? fromDate,
+    String? toDate,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/exports'),
+      headers: _headers(token: token),
+      body: jsonEncode({
+        'periodId': ?periodId,
+        'fromDate': ?fromDate,
+        'toDate': ?toDate,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Uint8List> downloadExportFile(String token, String exportId) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/exports/$exportId/file'),
+      headers: {'authorization': 'Bearer $token'},
+    );
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return res.bodyBytes;
+    }
+    _decodeOrThrow(res);
+    return Uint8List(0);
+  }
+
+  Future<Map<String, dynamic>> getExportReconciliation(String token, String exportId) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/exports/$exportId/reconciliation'),
+      headers: _headers(token: token),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> getDeliveryStatus(String token) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/notifications/delivery-status'),
       headers: _headers(token: token),
     );
     return _decodeOrThrow(res) as Map<String, dynamic>;

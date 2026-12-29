@@ -6,6 +6,7 @@ import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
+import '../../../core/utils/xlsx_web_helper.dart';
 import '../../shared/widgets/common_widgets.dart';
 
 /// Supervisor Entry 4 — الفريق (29 Employees Directory, Today's Attendance Register, Reports & Reconciliation).
@@ -102,16 +103,7 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
                   )
                 : _subTab == 1
                     ? _buildLiveB4AttendanceTab(context, b1)
-                    : const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: StateNoticeCard(
-                            icon: Icons.analytics_outlined,
-                            title: 'غير متاح في هذه النسخة (B4)',
-                            message: 'التقارير التفصيلية وتصدير Excel مجدولان في الدفعة B5.',
-                          ),
-                        ),
-                      ),
+                    : _buildLiveB5ReportsTab(context, b1),
           ),
         ],
       );
@@ -523,6 +515,312 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildLiveB5ReportsTab(BuildContext context, B1LiveState b1) {
+    final rep = b1.reportSummary;
+    final del = b1.deliveryStatus;
+    final exp = b1.lastExportJob;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            title: 'التقارير التشغيلية والمطابقة (B5B PostgreSQL)',
+            subtitle: rep != null
+                ? 'النطاق: ${rep['fromDate']} → ${rep['toDate']} • التوقيت: ${rep['timeZone']} • نسخة المصدر v${rep['sourceVersion']}'
+                : 'GET /v1/reports/summary • جاري تحميل التقرير...',
+            trailing: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final det = await ref
+                        .read(b1LiveProvider.notifier)
+                        .fetchReportDetails();
+                    if (!context.mounted || det == null) return;
+                    final rows = (det['items'] as List? ?? [])
+                        .cast<Map<String, dynamic>>();
+                    showDialog<void>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: Text('تفاصيل التقرير (${det['totalCount']} صف)'),
+                        content: SizedBox(
+                          width: 520,
+                          height: 400,
+                          child: rows.isEmpty
+                              ? const Center(child: Text('لا توجد صفوف في هذا النطاق.'))
+                              : ListView.separated(
+                                  itemCount: rows.length,
+                                  separatorBuilder: (_, _) => const Divider(height: 1),
+                                  itemBuilder: (_, idx) {
+                                    final r = rows[idx];
+                                    return ListTile(
+                                      dense: true,
+                                      title: Text('${r['employeeName']} — ${r['locationName']} (${r['workDate']})'),
+                                      subtitle: Text('${r['noteAr']} • ${r['minutes']} دقيقة'),
+                                      trailing: StatusBadge(
+                                        label: r['status'] as String? ?? '',
+                                        tone: SemanticTone.turquoise,
+                                        compact: true,
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                        actions: [
+                          FilledButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('إغلاق'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.list_alt_rounded, size: 17),
+                  label: const Text('عرض التفاصيل'),
+                ),
+                FilledButton.icon(
+                  onPressed: b1.isOffline
+                      ? null
+                      : () async {
+                          final res = await ref
+                              .read(b1LiveProvider.notifier)
+                              .generateXlsxExport();
+                          if (!context.mounted) return;
+                          if (res.error != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(res.error!), backgroundColor: AppColors.danger),
+                            );
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('تم توليد ملف Excel (.xlsx) ومطابقته تلقائيًا مع PostgreSQL.'),
+                                backgroundColor: AppColors.success,
+                              ),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.file_download_rounded, size: 17),
+                  label: const Text('تصدير Excel حقيقي (.xlsx)'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (rep != null) ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 900 ? 4 : 2;
+                return GridView(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    mainAxisExtent: 186,
+                  ),
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    MetricCard(
+                      title: 'قوة الفريق / الحسابات',
+                      value: '${rep['activeLifeguardsCount']} / ${rep['totalAccountsCount']}',
+                      subtitle: 'منقذون نشطون مقابل إجمالي الحسابات',
+                      icon: Icons.groups_rounded,
+                      tone: SemanticTone.turquoise,
+                    ),
+                    MetricCard(
+                      title: 'العاملون / التكليفات',
+                      value: '${rep['uniqueScheduledEmployeesCount']} / ${rep['totalWorkAssignmentsCount']}',
+                      subtitle: 'أشخاص مختلفون مقابل مرات الإسناد',
+                      icon: Icons.calendar_today_rounded,
+                      tone: SemanticTone.info,
+                    ),
+                    MetricCard(
+                      title: 'حضور / غياب / غير مسجل',
+                      value: '${rep['recordedPresentAssignmentsCount']} / ${rep['recordedAbsentCount']} / ${rep['unrecordedCount']}',
+                      subtitle: 'مرضي: ${rep['recordedSickCount']} • عمل موثق: ${rep['actualWorkedMinutesUpToNow']} د',
+                      icon: Icons.how_to_reg_rounded,
+                      tone: SemanticTone.success,
+                    ),
+                    MetricCard(
+                      title: 'عجز الماضي / المستقبل',
+                      value: '${rep['pastDeficitMinutes']}د / ${rep['futureExpectedDeficitMinutes']}د',
+                      subtitle: 'بدائل: ${rep['replacementAssignmentsCount']} • تبديلات معتمدة: ${rep['approvedSwapsCount']}',
+                      icon: Icons.report_problem_outlined,
+                      tone: ((rep['pastDeficitMinutes'] as num?)?.toInt() ?? 0) > 0
+                          ? SemanticTone.danger
+                          : SemanticTone.success,
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'تعريف الالتزام الصريح (بسط ومقام موثقان):',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '• البسط (${rep['complianceNumerator']}): ${rep['complianceNumeratorLabelAr']}\n'
+                      '• المقام (${rep['complianceDenominator']}): ${rep['complianceDenominatorLabelAr']}\n'
+                      '• الإجازات: حصة ${rep['quotaSeatsTotal']} • معلّق ${rep['leavePendingCount']} • معتمد ${rep['leaveApprovedCount']} • طارئ ${rep['leaveEmergencyCount']} • راحة ${rep['restDaysCount']}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (exp != null) ...[
+            const SizedBox(height: 16),
+            Builder(
+              builder: (context) {
+                final rec = exp['reconciliation'] as Map<String, dynamic>? ?? {};
+                final unexplained = (rec['unexplainedDiffsCount'] as num?)?.toInt() ?? 0;
+                return Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: unexplained == 0 ? AppColors.success : AppColors.danger,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'آخر ملف مصدّر: ${exp['fileName']}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: unexplained == 0
+                                  ? 'مطابق 100% (0 فروق غير مفسّرة)'
+                                  : '$unexplained فروق غير مفسّرة',
+                              tone: unexplained == 0 ? SemanticTone.success : SemanticTone.danger,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'صفوف القاعدة: ${rec['totalDbRows']} • صفوف Excel: ${rec['totalExportRows']} • SHA-256: ${(exp['fileSha256'] as String? ?? '').substring(0, 16)}...',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: () async {
+                            final bytes = await ref
+                                .read(b1LiveProvider.notifier)
+                                .downloadExportBytes(exp['id'] as String);
+                            if (bytes != null && bytes.isNotEmpty) {
+                              downloadXlsxBytes(bytes, exp['fileName'] as String);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('بدأ تنزيل ${exp['fileName']} (${bytes.length} بايت).')),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.download_done_rounded, size: 17),
+                          label: const Text('تنزيل ملف .xlsx'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          const SizedBox(height: 20),
+          const SectionHeader(
+            title: 'محرك التنبيهات والتسليم المحلي (B5C Outbox)',
+            subtitle: 'GET /v1/notifications/delivery-status • القنوات الخارجية مغلقة محليًا بدون تكلفة',
+          ),
+          const SizedBox(height: 10),
+          if (del != null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        StatusBadge(
+                          label: del['externalChannelsEnabled'] == true
+                              ? 'القنوات الخارجية مفعّلة'
+                              : 'القنوات الخارجية معطّلة (محلي فقط)',
+                          tone: SemanticTone.neutral,
+                          compact: true,
+                        ),
+                        StatusBadge(
+                          label: 'تم التسليم محليًا: ${del['deliveredLocalCount']}',
+                          tone: SemanticTone.success,
+                          compact: true,
+                        ),
+                        StatusBadge(
+                          label: 'معلّق: ${del['pendingCount']}',
+                          tone: SemanticTone.info,
+                          compact: true,
+                        ),
+                        StatusBadge(
+                          label: 'متقادم/مهمَل: ${del['suppressedCount']}',
+                          tone: SemanticTone.warning,
+                          compact: true,
+                        ),
+                        StatusBadge(
+                          label: 'فشل دائم: ${del['failedCount']}',
+                          tone: ((del['failedCount'] as num?)?.toInt() ?? 0) > 0
+                              ? SemanticTone.danger
+                              : SemanticTone.neutral,
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...((del['items'] as List? ?? []).take(6).cast<Map<String, dynamic>>()).map(
+                      (ev) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${ev['eventType']} (${ev['channel']})'),
+                        subtitle: Text('محاولات: ${ev['attempts']}/${ev['maxAttempts']} • الحالة: ${ev['providerStatus']}'),
+                        trailing: StatusBadge(
+                          label: ev['state'] as String? ?? '',
+                          tone: switch (ev['state']) {
+                            'delivered' => SemanticTone.success,
+                            'suppressed' => SemanticTone.warning,
+                            'failed' => SemanticTone.danger,
+                            _ => SemanticTone.info,
+                          },
+                          compact: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -16,6 +16,8 @@ builder.Services.AddSingleton<ISwapFaultInjector, NoOpSwapFaultInjector>();
 builder.Services.AddSingleton<IB2FaultInjector, NoOpB2FaultInjector>();
 builder.Services.AddSingleton<IB3FaultInjector, NoOpB3FaultInjector>();
 builder.Services.AddSingleton<IB4FaultInjector, NoOpB4FaultInjector>();
+builder.Services.AddSingleton<IB5FaultInjector, NoOpB5FaultInjector>();
+builder.Services.AddSingleton<INotificationDeliveryAdapter, LocalTestDeliveryAdapter>();
 builder.Services.AddSingleton<DevOtpMailbox>();
 builder.Services.AddSingleton<IOtpDeliveryAdapter>(sp => sp.GetRequiredService<DevOtpMailbox>());
 builder.Services.AddScoped<AuthService>();
@@ -25,6 +27,9 @@ builder.Services.AddScoped<PeriodManagementService>();
 builder.Services.AddScoped<LeaveAndQuotaService>();
 builder.Services.AddScoped<AttendanceAndIncidentService>();
 builder.Services.AddScoped<AnnouncementService>();
+builder.Services.AddScoped<ExcelImportService>();
+builder.Services.AddScoped<ReportsAndExportService>();
+builder.Services.AddScoped<DeliveryEngineService>();
 builder.Services.AddHostedService<B1BackgroundWorker>();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
@@ -976,6 +981,173 @@ v1.MapGet("/announcements/{id:guid}/recipients", async (HttpContext ctx, Guid id
     .Produces<ProblemDto>(401)
     .Produces<ProblemDto>(403)
     .Produces<ProblemDto>(404);
+
+// ============================================================================
+// B5A — Real XLSX Import (5 operations)
+// ============================================================================
+
+v1.MapPost("/imports", async (HttpContext ctx, CreateImportRequestDto body, AuthService auth, ExcelImportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreatePreviewBatchAsync(account, body, ct));
+})
+    .WithName("createImport")
+    .Produces<ImportBatchDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/imports/{id:guid}", async (HttpContext ctx, Guid id, AuthService auth, ExcelImportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetBatchAsync(account, id, ct));
+})
+    .WithName("getImport")
+    .Produces<ImportBatchDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPatch("/imports/{id:guid}/resolutions", async (HttpContext ctx, Guid id, PatchImportResolutionsDto body, AuthService auth, ExcelImportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PatchResolutionsAsync(account, id, body, ct));
+})
+    .WithName("patchImportResolutions")
+    .Produces<ImportBatchDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/imports/{id:guid}/commit", async (HttpContext ctx, Guid id, CommitImportDto body, AuthService auth, ExcelImportService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CommitBatchAsync(account, id, body, key, ct));
+})
+    .WithName("commitImport")
+    .Produces<ImportBatchDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/imports/{id:guid}/cancel", async (HttpContext ctx, Guid id, AuthService auth, ExcelImportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CancelBatchAsync(account, id, ct));
+})
+    .WithName("cancelImport")
+    .Produces<ImportBatchDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409);
+
+// ============================================================================
+// B5B — Operational Reports, Real XLSX Export & Reconciliation (5 operations)
+// ============================================================================
+
+v1.MapGet("/reports/summary", async (
+    HttpContext ctx,
+    string? from,
+    string? to,
+    Guid? locationId,
+    Guid? employeeId,
+    Guid? periodId,
+    AuthService auth,
+    ReportsAndExportService svc,
+    IClock clock,
+    CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    var todayCairo = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, CoverageEngine.CairoTimeZone).DateTime);
+    var fromDate = !string.IsNullOrWhiteSpace(from) && DateOnly.TryParse(from, out var f) ? f : todayCairo.AddDays(-15);
+    var toDate = !string.IsNullOrWhiteSpace(to) && DateOnly.TryParse(to, out var t) ? t : todayCairo.AddDays(30);
+    return Results.Ok(await svc.GetSummaryAsync(account, fromDate, toDate, locationId, employeeId, periodId, ct));
+})
+    .WithName("getReportSummary")
+    .Produces<ReportSummaryDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapGet("/reports/details", async (
+    HttpContext ctx,
+    string? from,
+    string? to,
+    string? category,
+    Guid? locationId,
+    Guid? employeeId,
+    int? page,
+    int? pageSize,
+    AuthService auth,
+    ReportsAndExportService svc,
+    IClock clock,
+    CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    var todayCairo = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.UtcNow, CoverageEngine.CairoTimeZone).DateTime);
+    var fromDate = !string.IsNullOrWhiteSpace(from) && DateOnly.TryParse(from, out var f) ? f : todayCairo.AddDays(-15);
+    var toDate = !string.IsNullOrWhiteSpace(to) && DateOnly.TryParse(to, out var t) ? t : todayCairo.AddDays(30);
+    return Results.Ok(await svc.GetDetailsAsync(account, fromDate, toDate, category, locationId, employeeId, page ?? 1, pageSize ?? 50, ct));
+})
+    .WithName("getReportDetails")
+    .Produces<ReportDetailsPageDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPost("/exports", async (HttpContext ctx, CreateExportRequestDto body, AuthService auth, ReportsAndExportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateExportAsync(account, body, ct));
+})
+    .WithName("createExport")
+    .Produces<ExportJobDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapGet("/exports/{id:guid}/file", async (HttpContext ctx, Guid id, AuthService auth, ReportsAndExportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    var (bytes, fileName) = await svc.DownloadExportFileAsync(account, id, ct);
+    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+})
+    .WithName("downloadExportFile")
+    .Produces(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapGet("/exports/{id:guid}/reconciliation", async (HttpContext ctx, Guid id, AuthService auth, ReportsAndExportService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetReconciliationAsync(account, id, ct));
+})
+    .WithName("getExportReconciliation")
+    .Produces<ExportReconciliationDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+// ============================================================================
+// B5C — Local Outbox Delivery Engine Status (1 operation)
+// ============================================================================
+
+v1.MapGet("/notifications/delivery-status", async (HttpContext ctx, AuthService auth, DeliveryEngineService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetDeliveryStatusAsync(account, ct));
+})
+    .WithName("getDeliveryStatus")
+    .Produces<DeliveryStatusListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
 
 app.Run();
 

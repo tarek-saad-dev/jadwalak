@@ -8,6 +8,7 @@ import 'package:jadwalak/data/api/b1_api_client.dart';
 import 'package:jadwalak/features/employee/presentation/employee_announcements_screen.dart';
 import 'package:jadwalak/features/employee/presentation/employee_schedule_screen.dart';
 import 'package:jadwalak/features/supervisor/presentation/supervisor_dashboard_screen.dart';
+import 'package:jadwalak/features/supervisor/presentation/supervisor_team_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _StubB1LiveController extends B1LiveController {
@@ -279,5 +280,89 @@ void main() {
     await tester.tap(find.text('تم الاطلاع'));
     await tester.pumpAndSettle();
     expect(find.text('تم الفتح'), findsOneWidget);
+  });
+
+  testWidgets('B5 Live SupervisorTeamScreen renders B5B Reports, Export Reconciliation, and B5C Delivery Status', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final liveState = B1LiveState(
+      activeLifeguardCount: 29,
+      reportSummary: {
+        'fromDate': '2026-08-16',
+        'toDate': '2026-08-31',
+        'timeZone': 'Africa/Cairo',
+        'sourceVersion': 5,
+        'activeLifeguardsCount': 29,
+        'totalAccountsCount': 32,
+        'uniqueScheduledEmployeesCount': 28,
+        'totalWorkAssignmentsCount': 320,
+        'recordedPresentAssignmentsCount': 120,
+        'recordedAbsentCount': 2,
+        'recordedSickCount': 1,
+        'unrecordedCount': 197,
+        'actualWorkedMinutesUpToNow': 43200,
+        'pastDeficitMinutes': 15,
+        'futureExpectedDeficitMinutes': 0,
+        'replacementAssignmentsCount': 1,
+        'approvedSwapsCount': 3,
+        'complianceNumerator': 120,
+        'complianceNumeratorLabelAr': 'التكليفات المسجّل حضورها فعليًا',
+        'complianceDenominator': 320,
+        'complianceDenominatorLabelAr': 'إجمالي التكليفات المجدولة ضمن النطاق',
+        'quotaSeatsTotal': 16,
+        'leavePendingCount': 0,
+        'leaveApprovedCount': 2,
+        'leaveEmergencyCount': 0,
+        'restDaysCount': 29,
+      },
+      lastExportJob: {
+        'id': 'exp-1',
+        'fileName': 'jadwalak-export-20260816-20260831.xlsx',
+        'fileSha256': '0123456789abcdef0123456789abcdef',
+        'reconciliation': {
+          'totalDbRows': 320,
+          'totalExportRows': 320,
+          'unexplainedDiffsCount': 0,
+        },
+      },
+      deliveryStatus: {
+        'externalChannelsEnabled': false,
+        'deliveredLocalCount': 12,
+        'pendingCount': 0,
+        'suppressedCount': 2,
+        'failedCount': 0,
+        'items': const <Map<String, dynamic>>[],
+      },
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sessionProvider.overrideWith(() => _LiveSessionNotifier(UserRole.supervisor)),
+          b1LiveProvider.overrideWith(() => _StubB1LiveController(liveState)),
+        ],
+        child: const MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(body: SupervisorTeamScreen()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to Reports (B5) tab
+    await tester.tap(find.text('التقارير (B5)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('التقارير التشغيلية والمطابقة (B5B PostgreSQL)'), findsOneWidget);
+    expect(find.text('مطابق 100% (0 فروق غير مفسّرة)'), findsOneWidget);
+    expect(find.text('تنزيل ملف .xlsx'), findsOneWidget);
+    expect(find.text('القنوات الخارجية معطّلة (محلي فقط)'), findsOneWidget);
   });
 }
