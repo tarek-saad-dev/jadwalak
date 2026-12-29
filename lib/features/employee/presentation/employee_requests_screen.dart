@@ -479,6 +479,90 @@ class EmployeeRequestsScreen extends ConsumerWidget {
                 ),
               ),
             ),
+          const SizedBox(height: 20),
+          SectionHeader(
+            title: 'طلبات إجازتي (B3 PostgreSQL • ${b1.leaves.length})',
+            subtitle: 'يمكن سحب الطلب المعلّق أو طلب عدول عن إجازة معتمدة قبل بدء العمل',
+          ),
+          const SizedBox(height: 10),
+          if (b1.leaves.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.beach_access_outlined,
+              title: 'لا توجد طلبات إجازة',
+              message: 'يمكنك تقديم طلب إجازة من تبويب «الإجازات».',
+            )
+          else
+            ...b1.leaves.map((lv) {
+              final status = lv['status'] as String;
+              final id = lv['id'] as String;
+              final ver = (lv['version'] as num).toInt();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${lv['workDate']} • ${lv['leaveType'] == 'emergency' ? 'طارئة' : 'عادية'} (v$ver)',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: status,
+                              tone: switch (status) {
+                                'approved' => SemanticTone.success,
+                                'pending' => SemanticTone.warning,
+                                'rejected' => SemanticTone.danger,
+                                _ => SemanticTone.neutral,
+                              },
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        if (lv['decisionReason'] != null) ...[
+                          const SizedBox(height: 6),
+                          Text('${lv['decisionReason']}', style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                        if (status == 'pending' && !b1.isOffline) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final err = await ref.read(b1LiveProvider.notifier).cancelLeaveRequest(id, ver);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err ?? 'تم سحب طلب الإجازة.')),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.cancel_outlined, size: 17),
+                            label: const Text('سحب طلب الإجازة'),
+                          ),
+                        ] else if (status == 'approved' && !b1.isOffline) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final err = await ref.read(b1LiveProvider.notifier).requestReversal(id, ver, reason: 'طلب عدول عن الإجازة');
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err ?? 'تم إرسال طلب العدول لمراجعة المشرف.')),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.undo_rounded, size: 17),
+                            label: const Text('طلب عدول عن الإجازة'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
         ],
       ),
     );

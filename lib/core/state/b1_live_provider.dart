@@ -26,6 +26,9 @@ class B1LiveState {
     this.periods = const [],
     this.selectedPeriodId,
     this.selectedPeriodDetail,
+    this.quotas = const [],
+    this.leaveCalendar = const [],
+    this.leaves = const [],
   });
 
   final B1Session? session;
@@ -48,6 +51,9 @@ class B1LiveState {
   final List<Map<String, dynamic>> periods;
   final String? selectedPeriodId;
   final Map<String, dynamic>? selectedPeriodDetail;
+  final List<Map<String, dynamic>> quotas;
+  final List<Map<String, dynamic>> leaveCalendar;
+  final List<Map<String, dynamic>> leaves;
 
   bool get isSignedIn => session != null;
 
@@ -79,6 +85,9 @@ class B1LiveState {
     String? selectedPeriodId,
     Map<String, dynamic>? selectedPeriodDetail,
     bool clearSelectedPeriod = false,
+    List<Map<String, dynamic>>? quotas,
+    List<Map<String, dynamic>>? leaveCalendar,
+    List<Map<String, dynamic>>? leaves,
   }) {
     return B1LiveState(
       session: clearSession ? null : (session ?? this.session),
@@ -105,6 +114,9 @@ class B1LiveState {
       selectedPeriodDetail: clearSelectedPeriod
           ? null
           : (selectedPeriodDetail ?? this.selectedPeriodDetail),
+      quotas: quotas ?? this.quotas,
+      leaveCalendar: leaveCalendar ?? this.leaveCalendar,
+      leaves: leaves ?? this.leaves,
     );
   }
 }
@@ -222,6 +234,8 @@ class B1LiveController extends Notifier<B1LiveState> {
       if (s.identity.role == 'employee') {
         final sched = await _api.getMySchedule(s.accessToken, from: from, to: to);
         final swaps = await _api.listSwaps(s.accessToken, scope: 'mine');
+        final leaveCal = await _api.getMyLeaveCalendar(s.accessToken, from: from, to: to);
+        final myLeaves = await _api.listLeaves(s.accessToken, scope: 'mine');
         state = state.copyWith(
           loading: false,
           isOffline: false,
@@ -232,11 +246,15 @@ class B1LiveController extends Notifier<B1LiveState> {
           locations: locations,
           shiftTemplates: templates,
           periods: periods,
+          leaveCalendar: leaveCal,
+          leaves: myLeaves,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
       } else {
         final swaps = await _api.listSwaps(s.accessToken, scope: 'review');
+        final reviewLeaves = await _api.listLeaves(s.accessToken, scope: 'review');
+        final quotas = await _api.listQuotas(s.accessToken, from: from, to: to);
         final rosterRes = await _api.getRoster(
           s.accessToken,
           date: state.rosterDate.isEmpty ? _defaultWorkDate() : state.rosterDate,
@@ -270,6 +288,8 @@ class B1LiveController extends Notifier<B1LiveState> {
           periods: periods,
           selectedPeriodId: activePeriodId,
           selectedPeriodDetail: detail,
+          quotas: quotas,
+          leaves: reviewLeaves,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
@@ -600,6 +620,121 @@ class B1LiveController extends Notifier<B1LiveState> {
       return e.messageAr;
     } catch (_) {
       return 'تعذّر تحديث النقطة.';
+    }
+  }
+
+  // --- B3 Controller Methods ---
+
+  Future<String?> upsertDailyQuota({
+    required String workDate,
+    required int maxCount,
+    String? existingQuotaId,
+    int? expectedVersion,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      if (existingQuotaId != null && expectedVersion != null) {
+        await _api.updateQuota(
+          token,
+          quotaId: existingQuotaId,
+          expectedVersion: expectedVersion,
+          maxCount: maxCount,
+        );
+      } else {
+        await _api.createQuota(token, workDate: workDate, maxCount: maxCount);
+      }
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر حفظ الحصة اليومية.';
+    }
+  }
+
+  Future<String?> submitLeaveRequest({
+    required String workDate,
+    String? privateReason,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الإرسال أثناء انقطاع الاتصال.';
+    try {
+      await _api.createLeave(token, workDate: workDate, privateReason: privateReason);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إرسال طلب الإجازة.';
+    }
+  }
+
+  Future<({Map<String, dynamic>? preview, String? error})> previewLeaveImpact(String leaveId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return (preview: null, error: 'الجلسة غير متوفرة.');
+    try {
+      final p = await _api.previewLeave(token, leaveId);
+      return (preview: p, error: null);
+    } on B1ApiException catch (e) {
+      return (preview: null, error: e.messageAr);
+    } catch (_) {
+      return (preview: null, error: 'تعذّر معاينة أثر الإجازة.');
+    }
+  }
+
+  Future<String?> decideLeaveRequest({
+    required String leaveId,
+    required int version,
+    required String decision,
+    String? reason,
+    List<Map<String, dynamic>> replacements = const [],
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      await _api.decideLeave(
+        token,
+        leaveId: leaveId,
+        version: version,
+        decision: decision,
+        reason: reason,
+        replacements: replacements,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تنفيذ قرار الإجازة.';
+    }
+  }
+
+  Future<String?> cancelLeaveRequest(String leaveId, int version, {String? reason}) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن السحب أثناء انقطاع الاتصال.';
+    try {
+      await _api.cancelLeave(token, leaveId: leaveId, version: version, reason: reason);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر سحب طلب الإجازة.';
+    }
+  }
+
+  Future<String?> requestReversal(String leaveId, int leaveVersion, {String? reason}) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الإرسال أثناء انقطاع الاتصال.';
+    try {
+      await _api.requestLeaveReversal(token, leaveId: leaveId, leaveVersion: leaveVersion, reason: reason);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إرسال طلب العدول.';
     }
   }
 

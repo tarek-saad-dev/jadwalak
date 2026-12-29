@@ -26,6 +26,11 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
     public DbSet<ViewerRevision> ViewerRevisions => Set<ViewerRevision>();
+    public DbSet<LeaveQuota> LeaveQuotas => Set<LeaveQuota>();
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    public DbSet<LeaveImpact> LeaveImpacts => Set<LeaveImpact>();
+    public DbSet<LeaveReversal> LeaveReversals => Set<LeaveReversal>();
+    public DbSet<LeaveRequestEvent> LeaveRequestEvents => Set<LeaveRequestEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -301,6 +306,7 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.Kind).HasColumnName("kind");
             e.Property(x => x.SwapId).HasColumnName("swap_id");
             e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.LeaveId).HasColumnName("leave_id");
             e.Property(x => x.TitleAr).HasColumnName("title_ar");
             e.Property(x => x.BodyAr).HasColumnName("body_ar");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
@@ -331,6 +337,92 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.AccountId).HasColumnName("account_id");
             e.Property(x => x.Revision).HasColumnName("revision");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        b.Entity<LeaveQuota>(e =>
+        {
+            e.ToTable("leave_quota");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.LeaveType).HasColumnName("leave_type");
+            e.Property(x => x.MaxCount).HasColumnName("max_count");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        b.Entity<LeaveRequest>(e =>
+        {
+            e.ToTable("leave_request");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.LeaveType).HasColumnName("leave_type");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.QuotaId).HasColumnName("quota_id");
+            e.Property(x => x.PrivateReason).HasColumnName("private_reason");
+            e.Property(x => x.FirstShiftStartAt).HasColumnName("first_shift_start_at");
+            e.Property(x => x.NormalCutoffAt).HasColumnName("normal_cutoff_at");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.WithdrawalRequestedAt).HasColumnName("withdrawal_requested_at");
+            e.Property(x => x.CreatedByAccountId).HasColumnName("created_by_account_id");
+            e.Property(x => x.DecidedByAccountId).HasColumnName("decided_by_account_id");
+            e.Property(x => x.DecisionReason).HasColumnName("decision_reason");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.DecidedAt).HasColumnName("decided_at");
+        });
+
+        b.Entity<LeaveImpact>(e =>
+        {
+            e.ToTable("leave_impact");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.LeaveRequestId).HasColumnName("leave_request_id");
+            e.Property(x => x.AssignmentId).HasColumnName("assignment_id");
+            e.Property(x => x.AssignmentVersionSnapshot).HasColumnName("assignment_version_snapshot");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.AffectedStartAt).HasColumnName("affected_start_at");
+            e.Property(x => x.AffectedEndAt).HasColumnName("affected_end_at");
+            e.Property(x => x.OriginalEmployeeId).HasColumnName("original_employee_id");
+            e.Property(x => x.ReplacementEmployeeId).HasColumnName("replacement_employee_id");
+            e.Property(x => x.ReplacementAssignmentId).HasColumnName("replacement_assignment_id");
+            e.Property(x => x.ReplacementStartAt).HasColumnName("replacement_start_at");
+            e.Property(x => x.ReplacementEndAt).HasColumnName("replacement_end_at");
+        });
+
+        b.Entity<LeaveReversal>(e =>
+        {
+            e.ToTable("leave_reversal");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.LeaveRequestId).HasColumnName("leave_request_id");
+            e.Property(x => x.RequestedByAccountId).HasColumnName("requested_by_account_id");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.Reason).HasColumnName("reason");
+            e.Property(x => x.ReturnPlanJson).HasColumnName("return_plan_json");
+            e.Property(x => x.DecidedByAccountId).HasColumnName("decided_by_account_id");
+            e.Property(x => x.DecisionReason).HasColumnName("decision_reason");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.DecidedAt).HasColumnName("decided_at");
+        });
+
+        b.Entity<LeaveRequestEvent>(e =>
+        {
+            e.ToTable("leave_request_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.LeaveRequestId).HasColumnName("leave_request_id");
+            e.Property(x => x.Transition).HasColumnName("transition");
+            e.Property(x => x.ActorAccountId).HasColumnName("actor_account_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.Reason).HasColumnName("reason");
+            e.Property(x => x.At).HasColumnName("at");
         });
     }
 }

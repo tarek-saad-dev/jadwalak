@@ -42,6 +42,17 @@ public sealed class ToggleableB2FaultInjector : IB2FaultInjector
     }
 }
 
+public sealed class ToggleableB3FaultInjector : IB3FaultInjector
+{
+    public bool ShouldThrow { get; set; }
+
+    public void AfterFirstLeaveReplacement(Guid leaveRequestId)
+    {
+        if (ShouldThrow)
+            throw new InvalidOperationException($"Injected B3 Scenario-14 mid-transaction failure for leave {leaveRequestId}");
+    }
+}
+
 public sealed class B1TestFactory : WebApplicationFactory<Program>
 {
     public const string TestConnStr =
@@ -51,6 +62,7 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
     public MutableTestClock Clock { get; } = new(new DateTimeOffset(2026, 12, 28, 8, 0, 0, TimeSpan.Zero));
     public ToggleableFaultInjector FaultInjector { get; } = new();
     public ToggleableB2FaultInjector B2FaultInjector { get; } = new();
+    public ToggleableB3FaultInjector B3FaultInjector { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -65,6 +77,8 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
             services.AddSingleton<ISwapFaultInjector>(FaultInjector);
             services.RemoveAll<IB2FaultInjector>();
             services.AddSingleton<IB2FaultInjector>(B2FaultInjector);
+            services.RemoveAll<IB3FaultInjector>();
+            services.AddSingleton<IB3FaultInjector>(B3FaultInjector);
         });
     }
 

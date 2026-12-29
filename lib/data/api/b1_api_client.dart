@@ -782,4 +782,149 @@ class B1ApiClient {
     final j = _decodeOrThrow(res) as Map<String, dynamic>;
     return (j['items'] as List).cast<Map<String, dynamic>>();
   }
+
+  // ===========================================================================
+  // B3 APIs — Quotas, Leave Calendar, Leave Lifecycle, Preview, Decision, Reversal
+  // ===========================================================================
+
+  Future<List<Map<String, dynamic>>> listQuotas(String token, {String? from, String? to}) async {
+    final params = <String, String>{
+      'from': ?from,
+      'to': ?to,
+    };
+    final uri = Uri.parse('$baseUrl/quotas').replace(queryParameters: params.isEmpty ? null : params);
+    final res = await _client.get(uri, headers: _headers(token: token));
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createQuota(
+    String token, {
+    required String workDate,
+    required int maxCount,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/quotas'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({'workDate': workDate, 'maxCount': maxCount, 'leaveType': 'normal'}),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateQuota(
+    String token, {
+    required String quotaId,
+    required int expectedVersion,
+    required int maxCount,
+  }) async {
+    final res = await _client.put(
+      Uri.parse('$baseUrl/quotas/$quotaId'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({'expectedVersion': expectedVersion, 'maxCount': maxCount}),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> getMyLeaveCalendar(
+    String token, {
+    required String from,
+    required String to,
+  }) async {
+    final uri = Uri.parse('$baseUrl/me/leave-calendar?from=$from&to=$to');
+    final res = await _client.get(uri, headers: _headers(token: token));
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['days'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createLeave(
+    String token, {
+    required String workDate,
+    String? requestedType,
+    String? privateReason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leaves'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'workDate': workDate,
+        'requestedType': ?requestedType,
+        if (privateReason != null && privateReason.trim().isNotEmpty)
+          'privateReason': privateReason.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<List<Map<String, dynamic>>> listLeaves(String token, {required String scope}) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/leaves?scope=$scope'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> previewLeave(String token, String leaveId) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leaves/$leaveId/preview'),
+      headers: _headers(token: token),
+      body: '{}',
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> decideLeave(
+    String token, {
+    required String leaveId,
+    required int version,
+    required String decision,
+    String? reason,
+    List<Map<String, dynamic>> replacements = const [],
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leaves/$leaveId/decision'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'version': version,
+        'decision': decision,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        'replacements': replacements,
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> cancelLeave(
+    String token, {
+    required String leaveId,
+    required int version,
+    String? reason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leaves/$leaveId/cancel'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'version': version,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> requestLeaveReversal(
+    String token, {
+    required String leaveId,
+    required int leaveVersion,
+    String? reason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/leaves/$leaveId/reversal'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'leaveVersion': leaveVersion,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+    return _decodeOrThrow(res) as Map<String, dynamic>;
+  }
 }

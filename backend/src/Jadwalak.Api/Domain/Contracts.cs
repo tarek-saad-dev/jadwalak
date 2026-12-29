@@ -112,7 +112,9 @@ public sealed record AlertDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? TitleAr = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? BodyAr = null);
+    string? BodyAr = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? LeaveId = null);
 
 public sealed record AlertsDto(
     IReadOnlyList<AlertDto> Items,

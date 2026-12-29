@@ -241,10 +241,91 @@ public sealed class Notification
     public string Kind { get; set; } = string.Empty;
     public Guid? SwapId { get; set; }
     public Guid? PeriodId { get; set; }
+    public Guid? LeaveId { get; set; }
     public string? TitleAr { get; set; }
     public string? BodyAr { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
+}
+
+public sealed class LeaveQuota
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public DateOnly WorkDate { get; set; }
+    /// <summary>normal</summary>
+    public string LeaveType { get; set; } = "normal";
+    public int MaxCount { get; set; }
+    public long Version { get; set; } = 1;
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class LeaveRequest
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid EmployeeId { get; set; }
+    public DateOnly WorkDate { get; set; }
+    /// <summary>normal | emergency</summary>
+    public string LeaveType { get; set; } = "normal";
+    /// <summary>pending | approved | rejected | withdrawn | expired | invalidated</summary>
+    public string Status { get; set; } = "pending";
+    public Guid? QuotaId { get; set; }
+    public string? PrivateReason { get; set; }
+    public DateTimeOffset FirstShiftStartAt { get; set; }
+    public DateTimeOffset NormalCutoffAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? WithdrawalRequestedAt { get; set; }
+    public Guid CreatedByAccountId { get; set; }
+    public Guid? DecidedByAccountId { get; set; }
+    public string? DecisionReason { get; set; }
+    public long Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+}
+
+public sealed class LeaveImpact
+{
+    public Guid Id { get; set; }
+    public Guid LeaveRequestId { get; set; }
+    public Guid AssignmentId { get; set; }
+    public long AssignmentVersionSnapshot { get; set; }
+    public Guid LocationId { get; set; }
+    public DateTimeOffset AffectedStartAt { get; set; }
+    public DateTimeOffset AffectedEndAt { get; set; }
+    public Guid OriginalEmployeeId { get; set; }
+    public Guid? ReplacementEmployeeId { get; set; }
+    public Guid? ReplacementAssignmentId { get; set; }
+    public DateTimeOffset? ReplacementStartAt { get; set; }
+    public DateTimeOffset? ReplacementEndAt { get; set; }
+}
+
+public sealed class LeaveReversal
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid LeaveRequestId { get; set; }
+    public Guid RequestedByAccountId { get; set; }
+    /// <summary>pending | approved | rejected</summary>
+    public string Status { get; set; } = "pending";
+    public string? Reason { get; set; }
+    public string? ReturnPlanJson { get; set; }
+    public Guid? DecidedByAccountId { get; set; }
+    public string? DecisionReason { get; set; }
+    public long Version { get; set; } = 1;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+}
+
+public sealed class LeaveRequestEvent
+{
+    public Guid Id { get; set; }
+    public Guid LeaveRequestId { get; set; }
+    public string Transition { get; set; } = string.Empty;
+    public Guid? ActorAccountId { get; set; }
+    public long Version { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset At { get; set; }
 }
 
 public sealed class OutboxEvent

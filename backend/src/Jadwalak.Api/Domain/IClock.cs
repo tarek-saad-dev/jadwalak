@@ -37,3 +37,17 @@ public sealed class NoOpB2FaultInjector : IB2FaultInjector
 {
     public void AfterFirstPeriodBatchChange(Guid periodId) { }
 }
+
+/// <summary>
+/// Injectable fault hook used exclusively by B3 Scenario 14 rollback tests to simulate
+/// a mid-transaction failure after the first replacement assignment is persisted.
+/// </summary>
+public interface IB3FaultInjector
+{
+    void AfterFirstLeaveReplacement(Guid leaveRequestId);
+}
+
+public sealed class NoOpB3FaultInjector : IB3FaultInjector
+{
+    public void AfterFirstLeaveReplacement(Guid leaveRequestId) { }
+}

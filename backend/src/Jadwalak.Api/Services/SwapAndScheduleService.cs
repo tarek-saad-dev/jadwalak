@@ -766,6 +766,10 @@ public sealed class SwapAndScheduleService(
                 foreach (var ap in affectedPeriods)
                     ap.Version += 1;
 
+                // B3 consistency: invalidate any pending leave requests referencing swapped slots (Scenario 10 & 15)
+                await LeaveAndQuotaService.InvalidateAffectedPendingLeavesUnderLockAsync(
+                    db, swap.FacilityId, [source.Id, target.Id], account.Id, now, traceId, ct);
+
                 swap.Status = "approved";
                 swap.Version += 1;
                 await ReleaseSwapHoldsAsync(swap.Id, ct);
@@ -915,7 +919,7 @@ public sealed class SwapAndScheduleService(
         }
 
         return new AlertsDto(
-            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt, n.PeriodId, n.TitleAr, n.BodyAr)).ToList(),
+            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt, n.PeriodId, n.TitleAr, n.BodyAr, n.LeaveId)).ToList(),
             nextCursor);
     }
 

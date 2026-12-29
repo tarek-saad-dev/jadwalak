@@ -10,11 +10,13 @@ public static class B1SchemaMigrator
 {
     public const string Migration001Id = "0001_b1_initial_schema";
     public const string Migration002Id = "0002_b2_management_schema";
+    public const string Migration003Id = "0003_b3_leaves_quotas_schema";
 
     public static async Task ApplyMigrationsAsync(JadwalakDbContext db, CancellationToken ct = default)
     {
         await ApplyMigration001OnlyAsync(db, ct);
         await ApplyMigration002Async(db, ct);
+        await ApplyMigration003Async(db, ct);
     }
 
     public static async Task ApplyMigration001OnlyAsync(JadwalakDbContext db, CancellationToken ct = default)
@@ -366,6 +368,110 @@ public static class B1SchemaMigrator
                 ADD COLUMN IF NOT EXISTS body_ar TEXT;
 
             INSERT INTO schema_migrations(id) VALUES ('0002_b2_management_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    public static async Task ApplyMigration003Async(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0003_b3_leaves_quotas_schema'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS leave_quota (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                work_date DATE NOT NULL,
+                leave_type TEXT NOT NULL CHECK (leave_type IN ('normal')),
+                max_count INT NOT NULL CHECK (max_count >= 0),
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                updated_at TIMESTAMPTZ NOT NULL,
+                UNIQUE (facility_id, work_date, leave_type)
+            );
+            CREATE INDEX IF NOT EXISTS idx_leave_quota_fac_date ON leave_quota(facility_id, work_date);
+
+            CREATE TABLE IF NOT EXISTS leave_request (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                work_date DATE NOT NULL,
+                leave_type TEXT NOT NULL CHECK (leave_type IN ('normal','emergency')),
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','withdrawn','expired','invalidated')),
+                quota_id UUID REFERENCES leave_quota(id) ON DELETE RESTRICT,
+                private_reason TEXT,
+                first_shift_start_at TIMESTAMPTZ NOT NULL,
+                normal_cutoff_at TIMESTAMPTZ NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                withdrawal_requested_at TIMESTAMPTZ,
+                created_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                decided_by_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                decision_reason TEXT,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TIMESTAMPTZ NOT NULL,
+                decided_at TIMESTAMPTZ
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_leave_request_live_emp_day
+                ON leave_request(facility_id, employee_id, work_date)
+                WHERE status IN ('pending', 'approved');
+
+            CREATE INDEX IF NOT EXISTS idx_leave_request_fac_date_status
+                ON leave_request(facility_id, work_date, status);
+
+            CREATE TABLE IF NOT EXISTS leave_impact (
+                id UUID PRIMARY KEY,
+                leave_request_id UUID NOT NULL REFERENCES leave_request(id) ON DELETE RESTRICT,
+                assignment_id UUID NOT NULL REFERENCES assignment(id) ON DELETE RESTRICT,
+                assignment_version_snapshot BIGINT NOT NULL,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                affected_start_at TIMESTAMPTZ NOT NULL,
+                affected_end_at TIMESTAMPTZ NOT NULL,
+                original_employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                replacement_employee_id UUID REFERENCES employee(id) ON DELETE RESTRICT,
+                replacement_assignment_id UUID REFERENCES assignment(id) ON DELETE RESTRICT,
+                replacement_start_at TIMESTAMPTZ,
+                replacement_end_at TIMESTAMPTZ
+            );
+            CREATE INDEX IF NOT EXISTS idx_leave_impact_request ON leave_impact(leave_request_id);
+
+            CREATE TABLE IF NOT EXISTS leave_reversal (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                leave_request_id UUID NOT NULL REFERENCES leave_request(id) ON DELETE RESTRICT,
+                requested_by_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+                reason TEXT,
+                return_plan_json TEXT,
+                decided_by_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                decision_reason TEXT,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                created_at TIMESTAMPTZ NOT NULL,
+                decided_at TIMESTAMPTZ
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_leave_reversal_pending
+                ON leave_reversal(leave_request_id)
+                WHERE status = 'pending';
+
+            CREATE TABLE IF NOT EXISTS leave_request_event (
+                id UUID PRIMARY KEY,
+                leave_request_id UUID NOT NULL REFERENCES leave_request(id) ON DELETE RESTRICT,
+                transition TEXT NOT NULL,
+                actor_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                version BIGINT NOT NULL,
+                reason TEXT,
+                at TIMESTAMPTZ NOT NULL
+            );
+
+            ALTER TABLE notification
+                ADD COLUMN IF NOT EXISTS leave_id UUID REFERENCES leave_request(id) ON DELETE RESTRICT;
+
+            INSERT INTO schema_migrations(id) VALUES ('0003_b3_leaves_quotas_schema');
             """, ct);
 
         await tx.CommitAsync(ct);

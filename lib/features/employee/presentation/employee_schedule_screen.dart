@@ -492,7 +492,11 @@ class _EmployeeScheduleScreenState
           if (sched == null)
             const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
           else ...sched.days
-              .where((d) => d.state == 'working' || d.state == 'rest')
+              .where((d) =>
+                  d.state == 'working' ||
+                  d.state == 'rest' ||
+                  d.state == 'leave' ||
+                  d.state == 'sick')
               .map(
                 (day) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -511,10 +515,18 @@ class _EmployeeScheduleScreenState
                                 ),
                               ),
                               StatusBadge(
-                                label: day.state == 'working' ? 'يوم عمل' : 'راحة',
-                                tone: day.state == 'working'
-                                    ? SemanticTone.turquoise
-                                    : SemanticTone.info,
+                                label: switch (day.state) {
+                                  'working' => 'يوم عمل',
+                                  'leave' => 'إجازة معتمدة',
+                                  'sick' => 'إجازة مرضية',
+                                  _ => 'راحة',
+                                },
+                                tone: switch (day.state) {
+                                  'working' => SemanticTone.turquoise,
+                                  'leave' => SemanticTone.success,
+                                  'sick' => SemanticTone.warning,
+                                  _ => SemanticTone.info,
+                                },
                                 compact: true,
                               ),
                             ],
@@ -523,7 +535,11 @@ class _EmployeeScheduleScreenState
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
                               child: Text(
-                                'يوم راحة أسبوعية مستقلة عن الإجازات.',
+                                day.state == 'leave'
+                                    ? 'إجازة معتمدة في هذا اليوم — لا توجد ورديات عمل مطلوبة منك.'
+                                    : day.state == 'sick'
+                                        ? 'إجازة مرضية مسجلة لهذا اليوم.'
+                                        : 'يوم راحة أسبوعية مستقلة عن الإجازات.',
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             )

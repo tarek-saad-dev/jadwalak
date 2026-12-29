@@ -14,12 +14,14 @@ builder.Services.AddDbContext<JadwalakDbContext>(opt => opt.UseNpgsql(connStr));
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddSingleton<ISwapFaultInjector, NoOpSwapFaultInjector>();
 builder.Services.AddSingleton<IB2FaultInjector, NoOpB2FaultInjector>();
+builder.Services.AddSingleton<IB3FaultInjector, NoOpB3FaultInjector>();
 builder.Services.AddSingleton<DevOtpMailbox>();
 builder.Services.AddSingleton<IOtpDeliveryAdapter>(sp => sp.GetRequiredService<DevOtpMailbox>());
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<SwapAndScheduleService>();
 builder.Services.AddScoped<TeamAndSetupService>();
 builder.Services.AddScoped<PeriodManagementService>();
+builder.Services.AddScoped<LeaveAndQuotaService>();
 builder.Services.AddHostedService<B1BackgroundWorker>();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
@@ -590,6 +592,166 @@ v1.MapGet("/coverage", async (HttpContext ctx, Guid periodId, DateOnly? date, Gu
     .Produces<ProblemDto>(401)
     .Produces<ProblemDto>(403)
     .Produces<ProblemDto>(404);
+
+// ============================================================================
+// B3 ENDPOINTS (12) — Daily Quotas, Leave Calendar, Leave Lifecycle,
+// Impact Preview, Atomic Replacement Decision, Cancel & Approved Reversals
+// ============================================================================
+
+v1.MapGet("/quotas", async (HttpContext ctx, DateOnly? from, DateOnly? to, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListQuotasAsync(account, from, to, ct));
+})
+    .WithName("listQuotas")
+    .Produces<QuotasListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPost("/quotas", async (HttpContext ctx, CreateQuotaDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateQuotaAsync(account, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("createQuota")
+    .Produces<QuotaDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPut("/quotas/{id:guid}", async (HttpContext ctx, Guid id, UpdateQuotaDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpdateQuotaAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("updateQuota")
+    .Produces<QuotaDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/me/leave-calendar", async (HttpContext ctx, DateOnly from, DateOnly to, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetMyLeaveCalendarAsync(account, from, to, ct));
+})
+    .WithName("myLeaveCalendar")
+    .Produces<LeaveCalendarDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/leaves", async (HttpContext ctx, CreateLeaveDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateLeaveAsync(account, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("createLeave")
+    .Produces<LeaveRequestDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/leaves", async (HttpContext ctx, string scope, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListLeavesAsync(account, scope, ct));
+})
+    .WithName("listLeaves")
+    .Produces<LeaveRequestsListDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapGet("/leaves/{id:guid}", async (HttpContext ctx, Guid id, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetLeaveAsync(account, id, ct));
+})
+    .WithName("getLeave")
+    .Produces<LeaveRequestDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/leaves/{id:guid}/preview", async (HttpContext ctx, Guid id, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PreviewLeaveAsync(account, id, ct));
+})
+    .WithName("previewLeave")
+    .Produces<LeavePreviewDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/leaves/{id:guid}/decision", async (HttpContext ctx, Guid id, DecideLeaveDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.DecideLeaveAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("decideLeave")
+    .Produces<LeaveRequestDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/leaves/{id:guid}/cancel", async (HttpContext ctx, Guid id, CancelLeaveDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CancelLeaveAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("cancelLeave")
+    .Produces<LeaveRequestDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409);
+
+v1.MapPost("/leaves/{id:guid}/reversal", async (HttpContext ctx, Guid id, RequestReversalDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.RequestReversalAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("requestLeaveReversal")
+    .Produces<LeaveReversalDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/leave-reversals/{id:guid}/decision", async (HttpContext ctx, Guid id, DecideReversalDto body, AuthService auth, LeaveAndQuotaService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.DecideReversalAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("decideLeaveReversal")
+    .Produces<LeaveReversalDetailDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
 
 app.Run();
 

@@ -725,18 +725,20 @@ class _SupervisorScheduleScreenState
           ),
         ),
         Expanded(
-          child: _subTab != 0
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: StateNoticeCard(
-                      icon: Icons.schedule_rounded,
-                      title: 'غير متاح في هذه النسخة (B2)',
-                      message: 'حصص الإجازات مجدولة في B3 واستيراد Excel في B5.',
-                    ),
-                  ),
-                )
-              : SingleChildScrollView(
+          child: _subTab == 1
+              ? _buildLiveB3QuotasTab(context, b1)
+              : _subTab != 0
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: StateNoticeCard(
+                          icon: Icons.schedule_rounded,
+                          title: 'غير متاح في هذه النسخة (B3)',
+                          message: 'استيراد وتصدير Excel الفعلي مجدول في الدفعة B5.',
+                        ),
+                      ),
+                    )
+                  : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1259,6 +1261,132 @@ class _SupervisorScheduleScreenState
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildLiveB3QuotasTab(BuildContext context, B1LiveState b1) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SectionHeader(
+                  title: 'حصص الإجازات اليومية (B3 • ${b1.quotas.length})',
+                  subtitle: 'المحجوز مشتق من الطلبات العادية المعلّقة والمعتمدة • يُمنع الخفض تحت المحجوز',
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: b1.isOffline ? null : () => _showQuotaB3Dialog(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('إعداد حصة يوم'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (b1.quotas.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.chair_alt_rounded,
+              title: 'لا توجد حصص مضبوطة بعد',
+              message: 'اضغط «إعداد حصة يوم» لتحديد سقف الإجازات العادية لليوم.',
+            )
+          else
+            ...b1.quotas.map((q) {
+              final workDate = q['workDate'] as String;
+              final maxCount = (q['maxCount'] as num).toInt();
+              final reserved = (q['reservedCount'] as num).toInt();
+              final remaining = (q['remainingCount'] as num).toInt();
+              final version = (q['version'] as num).toInt();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Card(
+                  child: ListTile(
+                    title: Text('$workDate • السقف: $maxCount (v$version)'),
+                    subtitle: Text('المحجوز: $reserved • المتاح: $remaining'),
+                    trailing: OutlinedButton(
+                      onPressed: b1.isOffline
+                          ? null
+                          : () => _showQuotaB3Dialog(
+                                context,
+                                existingId: q['id'] as String,
+                                existingDate: workDate,
+                                existingMax: maxCount,
+                                existingVersion: version,
+                              ),
+                      child: const Text('تعديل السقف'),
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showQuotaB3Dialog(
+    BuildContext context, {
+    String? existingId,
+    String? existingDate,
+    int? existingMax,
+    int? existingVersion,
+  }) async {
+    final dateCtrl = TextEditingController(text: existingDate ?? '2027-01-15');
+    final maxCtrl = TextEditingController(text: '${existingMax ?? 1}');
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existingId == null ? 'إعداد حصة إجازات يومية (B3)' : 'تعديل سقف الحصة ($existingDate)'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: dateCtrl,
+                enabled: existingId == null,
+                decoration: const InputDecoration(labelText: 'تاريخ اليوم (YYYY-MM-DD)'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: maxCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'السقف اليومي للإجازات العادية'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () async {
+              final max = int.tryParse(maxCtrl.text.trim());
+              if (max == null || max < 0) return;
+              final err = await ref.read(b1LiveProvider.notifier).upsertDailyQuota(
+                    workDate: dateCtrl.text.trim(),
+                    maxCount: max,
+                    existingQuotaId: existingId,
+                    expectedVersion: existingVersion,
+                  );
+              if (!ctx.mounted) return;
+              if (err != null) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(content: Text(err), backgroundColor: AppColors.danger),
+                );
+              } else {
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم حفظ الحصة اليومية في PostgreSQL.')),
+                );
+              }
+            },
+            child: const Text('حفظ الحصة'),
+          ),
+        ],
       ),
     );
   }

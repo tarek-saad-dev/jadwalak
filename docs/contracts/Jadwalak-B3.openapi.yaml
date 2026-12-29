@@ -1,0 +1,130 @@
+openapi: 3.0.3
+info:
+  title: Jadwalak | B1 + B2 + B3
+  version: 3.0.0
+  description: >
+    Extends Jadwalak B1+B2 (40 operations under /v1) with B3 daily leave quotas,
+    employee leave calendar, normal & emergency leave requests, atomic seat reservation,
+    coverage impact preview, multi-shift replacement decision, cancellation/withdrawal,
+    and approved leave reversal workflows.
+servers:
+  - url: /v1
+security:
+  - session: []
+paths:
+  # --- B1 Operations (16 — preserved verbatim) ---
+  /auth/challenges: { post: { operationId: challenge, security: [], responses: { '200': { description: Challenge } } } }
+  /auth/verify: { post: { operationId: verify, security: [], responses: { '200': { description: Session } } } }
+  /auth/logout: { post: { operationId: logout, responses: { '204': { description: Done } } } }
+  /me: { get: { operationId: me, responses: { '200': { description: Identity } } } }
+  /me/schedule: { get: { operationId: mySchedule, responses: { '200': { description: Schedule } } } }
+  /me/revision: { get: { operationId: revision, responses: { '200': { description: Revision } } } }
+  /assignments/{id}/swap-candidates: { get: { operationId: candidates, responses: { '200': { description: Candidates } } } }
+  /swaps:
+    post: { operationId: requestSwap, responses: { '200': { description: Swap } } }
+    get: { operationId: listSwaps, responses: { '200': { description: Swaps } } }
+  /swaps/{id}: { get: { operationId: getSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/reply: { post: { operationId: replySwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/decision: { post: { operationId: decideSwap, responses: { '200': { description: Swap } } } }
+  /swaps/{id}/cancel: { post: { operationId: cancelSwap, responses: { '200': { description: Swap } } } }
+  /notifications: { get: { operationId: alerts, responses: { '200': { description: Alerts } } } }
+  /notifications/{id}/read: { post: { operationId: readAlert, responses: { '204': { description: Done } } } }
+  /roster: { get: { operationId: roster, responses: { '200': { description: Roster } } } }
+
+  # --- B2 Operations (24 — preserved verbatim) ---
+  /employees:
+    get: { operationId: listEmployees, responses: { '200': { description: EmployeesList } } }
+    post: { operationId: createEmployee, responses: { '200': { description: EmployeeDetail } } }
+  /employees/{id}:
+    get: { operationId: getEmployee, responses: { '200': { description: EmployeeDetail } } }
+    patch: { operationId: updateEmployee, responses: { '200': { description: EmployeeDetail } } }
+  /employees/{id}/impact: { post: { operationId: previewEmployeeImpact, responses: { '200': { description: ImpactPreview } } } }
+  /employees/{id}/qualifications: { put: { operationId: upsertQualification, responses: { '200': { description: EmployeeDetail } } } }
+  /accounts:
+    get: { operationId: listAccounts, responses: { '200': { description: AccountsList } } }
+    post: { operationId: createAccount, responses: { '200': { description: AccountDetail } } }
+  /accounts/{id}: { patch: { operationId: updateAccount, responses: { '200': { description: AccountDetail } } } }
+  /accounts/{id}/revoke-sessions: { post: { operationId: revokeAccountSessions, responses: { '204': { description: Done } } } }
+  /locations:
+    get: { operationId: listLocations, responses: { '200': { description: LocationsList } } }
+    post: { operationId: createLocation, responses: { '200': { description: LocationDetail } } }
+  /locations/{id}: { patch: { operationId: updateLocation, responses: { '200': { description: LocationDetail } } } }
+  /shift-templates:
+    get: { operationId: listShiftTemplates, responses: { '200': { description: ShiftTemplatesList } } }
+    post: { operationId: createShiftTemplate, responses: { '200': { description: ShiftTemplateDetail } } }
+  /shift-templates/{id}: { patch: { operationId: updateShiftTemplate, responses: { '200': { description: ShiftTemplateDetail } } } }
+  /periods:
+    get: { operationId: listPeriods, responses: { '200': { description: PeriodsList } } }
+    post: { operationId: createPeriod, responses: { '200': { description: PeriodSummary } } }
+  /periods/{id}: { get: { operationId: getPeriod, responses: { '200': { description: PeriodDetail } } } }
+  /periods/{id}/changes: { post: { operationId: applyPeriodChanges, responses: { '200': { description: PeriodChangeResult } } } }
+  /periods/{id}/publish: { post: { operationId: publishPeriod, responses: { '200': { description: PeriodSummary } } } }
+  /periods/{id}/lock: { post: { operationId: lockPeriod, responses: { '200': { description: PeriodSummary } } } }
+  /periods/{id}/candidates: { get: { operationId: getPeriodCandidates, responses: { '200': { description: PeriodCandidatesResponse } } } }
+  /coverage: { get: { operationId: getCoverage, responses: { '200': { description: CoverageReport } } } }
+
+  # --- B3 Operations (12): Quotas, Leave Calendar, Leave Lifecycle, Preview, Decision, Cancel, Reversals ---
+  /quotas:
+    get:
+      operationId: listQuotas
+      summary: عرض حصص الإجازات اليومية والمحجوز والمتاح (للمشرف والمدير)
+      responses: { '200': { description: QuotasList } }
+    post:
+      operationId: createQuota
+      summary: إعداد حصة إجازات يومية جديدة
+      responses: { '200': { description: QuotaDetail } }
+  /quotas/{id}:
+    put:
+      operationId: updateQuota
+      summary: تعديل سقف الحصة مع فحص النسخة ومنع الخفض تحت المحجوز
+      responses: { '200': { description: QuotaDetail } }
+  /me/leave-calendar:
+    get:
+      operationId: myLeaveCalendar
+      summary: تقويم إجازات الموظف (الإتاحة، المتبقي، النوع المحسوم، السبب المسموح دون بيانات زملاء)
+      responses: { '200': { description: LeaveCalendar } }
+  /leaves:
+    post:
+      operationId: createLeave
+      summary: تقديم طلب إجازة (عادي يحجز مقعدًا ذريًا أو طارئ خارج الحصة بسبب إلزامي)
+      responses: { '200': { description: LeaveRequestDetail } }
+    get:
+      operationId: listLeaves
+      summary: طلباتي (scope=mine) أو صندوق مراجعة المشرف (scope=review)
+      responses: { '200': { description: LeaveRequestsList } }
+  /leaves/{id}:
+    get:
+      operationId: getLeave
+      summary: تفاصيل طلب إجازة حسب صلاحية المشاهد (لا تسريب للسبب الخاص للزملاء)
+      responses: { '200': { description: LeaveRequestDetail } }
+  /leaves/{id}/preview:
+    post:
+      operationId: previewLeave
+      summary: معاينة أثر الإجازة قبل وبعد والفجوات والمرشحين ونسخ الخانات (بلا كتابة)
+      responses: { '200': { description: LeavePreview } }
+  /leaves/{id}/decision:
+    post:
+      operationId: decideLeave
+      summary: قرار المشرف (اعتماد مع بدائل لكل فجوة أو رفض) ذريًا في معاملة واحدة
+      responses: { '200': { description: LeaveRequestDetail } }
+  /leaves/{id}/cancel:
+    post:
+      operationId: cancelLeave
+      summary: سحب طلب معلّق ضمن المهلة أو طلب مراجعة السحب بعد انتهاء مهلة العادي
+      responses: { '200': { description: LeaveRequestDetail } }
+  /leaves/{id}/reversal:
+    post:
+      operationId: requestLeaveReversal
+      summary: طلب العدول عن إجازة معتمدة قبل بدء العمل
+      responses: { '200': { description: LeaveReversalDetail } }
+  /leave-reversals/{id}/decision:
+    post:
+      operationId: decideLeaveReversal
+      summary: قرار المشرف على طلب العدول بخطة عودة صريحة دون إزاحة تلقائية للبديل
+      responses: { '200': { description: LeaveReversalDetail } }
+
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer

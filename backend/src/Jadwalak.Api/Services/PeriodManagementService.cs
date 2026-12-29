@@ -917,6 +917,13 @@ public sealed class PeriodManagementService(
             }
         }
 
+        // 5b. B3 consistency: invalidate any pending leave requests referencing modified/cancelled assignments (Scenario 10 & 16)
+        if (modifiedSwapTriggerAssignments.Count > 0)
+        {
+            await LeaveAndQuotaService.InvalidateAffectedPendingLeavesUnderLockAsync(
+                db, actor.FacilityId, modifiedSwapTriggerAssignments, actor.Id, now, traceId, ct);
+        }
+
         // 6. Increment period version & audit event
         period.Version += 1;
         db.AuditEvents.Add(new AuditEvent
@@ -1165,11 +1172,19 @@ public sealed class PeriodManagementService(
             var asgIds = activeAsgs.Select(a => a.Id).ToList();
             if (asgIds.Count > 0)
             {
+                await LeaveAndQuotaService.ExpireOverdueLeavesUnderLockAsync(db, actor.FacilityId, now, traceId, ct);
+
                 var openSwaps = await db.SwapRequests.AsNoTracking()
                     .AnyAsync(s => (s.Status == "pending_counterpart" || s.Status == "pending_supervisor") &&
                                    (asgIds.Contains(s.SourceAssignmentId) || asgIds.Contains(s.TargetAssignmentId)), ct);
                 if (openSwaps)
                     throw new ApiProblemException(409, "OPEN_REQUESTS_EXIST", "توجد طلبات تبديل مفتوحة يجب تسويتها قبل إقفال الفترة.");
+
+                var openLeaves = await db.LeaveRequests.AsNoTracking()
+                    .AnyAsync(l => l.FacilityId == actor.FacilityId && l.Status == "pending" &&
+                                   l.WorkDate >= period.StartDate && l.WorkDate <= period.EndDate, ct);
+                if (openLeaves)
+                    throw new ApiProblemException(409, "OPEN_REQUESTS_EXIST", "توجد طلبات إجازة معلّقة يجب تسويتها قبل إقفال الفترة.");
             }
 
             period.Status = "locked";

@@ -4,6 +4,7 @@ import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
 import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
 import '../../shared/widgets/common_widgets.dart';
 
@@ -354,6 +355,7 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
 
   Widget _buildLiveB1Approvals(BuildContext context, WidgetRef ref) {
     final b1 = ref.watch(b1LiveProvider);
+    final pendingLeaves = b1.leaves.where((l) => l['status'] == 'pending').toList();
     final pending = b1.swaps.where((s) => s.status == 'pending_supervisor').toList();
 
     return SingleChildScrollView(
@@ -361,8 +363,92 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SectionHeader(
+            title: 'طلبات الإجازة المعلّقة (B3 PostgreSQL • ${pendingLeaves.length})',
+            subtitle: 'معاينة أثر العجز بالدقيقة واختيار بديل لكل فجوة قبل الاعتماد الذري',
+          ),
+          const SizedBox(height: 10),
+          if (pendingLeaves.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.beach_access_rounded,
+              title: 'لا توجد طلبات إجازة معلّقة',
+              message: 'ستظهر طلبات الإجازة في نطاقك تلقائيًا هنا.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...pendingLeaves.map((lv) {
+              final id = lv['id'] as String;
+              final ver = (lv['version'] as num).toInt();
+              final isEmergency = lv['leaveType'] == 'emergency';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${lv['employeeName']} • ${isEmergency ? 'إجازة طارئة' : 'إجازة عادية'}',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: 'v$ver • ${lv['workDate']}',
+                              tone: isEmergency ? SemanticTone.danger : SemanticTone.warning,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        if (lv['privateReason'] != null) ...[
+                          const SizedBox(height: 6),
+                          Text('السبب (للمراجعة فقط): ${lv['privateReason']}', style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () => _showLiveB3LeavePreviewDialog(context, ref, lv),
+                              icon: const Icon(Icons.fact_check_rounded, size: 18),
+                              label: const Text('معاينة الأثر والاعتماد'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: b1.isOffline
+                                  ? null
+                                  : () async {
+                                      final err = await ref.read(b1LiveProvider.notifier).decideLeaveRequest(
+                                            leaveId: id,
+                                            version: ver,
+                                            decision: 'reject',
+                                            reason: 'مرفوض من المشرف',
+                                          );
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text(err ?? 'تم رفض طلب الإجازة.')),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              label: const Text('رفض'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          const SizedBox(height: 20),
           const SectionHeader(
-            title: 'صندوق مراجعة المشرف (B1 PostgreSQL)',
+            title: 'صندوق مراجعة التبديلات (B1 PostgreSQL)',
             subtitle: 'GET /v1/swaps?scope=review • الاعتماد يبدّل الخانتين ذريًا ويحدّث جميع الجلسات',
           ),
           const SizedBox(height: 12),
@@ -556,6 +642,153 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
             child: const Text('اعتماد بدون بديل'),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _showLiveB3LeavePreviewDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Map<String, dynamic> lv,
+  ) async {
+    final leaveId = lv['id'] as String;
+    final leaveVersion = (lv['version'] as num).toInt();
+    final previewRes = await ref.read(b1LiveProvider.notifier).previewLeaveImpact(leaveId);
+    if (!context.mounted) return;
+    if (previewRes.error != null || previewRes.preview == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(previewRes.error ?? 'تعذّر معاينة الأثر'), backgroundColor: AppColors.danger),
+      );
+      return;
+    }
+
+    final preview = previewRes.preview!;
+    final gaps = (preview['gaps'] as List? ?? []).cast<Map<String, dynamic>>();
+    final selectedRepByAsg = <String, String?>{};
+    for (final g in gaps) {
+      final asgId = g['assignmentId'] as String;
+      final cands = (g['candidates'] as List? ?? []).cast<Map<String, dynamic>>();
+      final firstEligible = cands.where((c) => c['eligible'] == true).firstOrNull;
+      selectedRepByAsg[asgId] = g['requiresReplacement'] == true
+          ? (firstEligible?['employeeId'] as String?)
+          : null;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('معاينة أثر الإجازة — ${lv['employeeName']} (${lv['workDate']})'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.warning.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      'العجز قبل: ${preview['totalDeficitBeforeMinutes']} دقيقة عجز لمنقذ ← بعد غياب الموظف (دون بديل): ${preview['totalDeficitAfterWithoutReplacementMinutes']} دقيقة عجز لمنقذ',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ...gaps.map((g) {
+                    final asgId = g['assignmentId'] as String;
+                    final needsRep = g['requiresReplacement'] == true;
+                    final cands = (g['candidates'] as List? ?? []).cast<Map<String, dynamic>>();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${g['locationName']} • ${needsRep ? 'يحتاج بديلًا (فجوة ${g['deficitAfterWithoutReplacementMinutes']} دقيقة)' : 'مغطى بفائض — لا يحتاج بديلًا'}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          if (needsRep) ...[
+                            const SizedBox(height: 6),
+                            ...cands.take(6).map((c) {
+                              final eligible = c['eligible'] == true;
+                              final empId = c['employeeId'] as String;
+                              final isSel = selectedRepByAsg[asgId] == empId;
+                              return ListTile(
+                                dense: true,
+                                enabled: eligible,
+                                selected: isSel,
+                                leading: Icon(
+                                  isSel ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                  color: eligible ? (isSel ? AppColors.turquoise : null) : AppColors.danger,
+                                ),
+                                onTap: eligible ? () => setLocal(() => selectedRepByAsg[asgId] = empId) : null,
+                                title: Text('${c['displayName']} (${c['code']})'),
+                                subtitle: eligible
+                                    ? const Text('مؤهل ومتاح للتغطية', style: TextStyle(color: AppColors.success, fontSize: 12))
+                                    : Text(c['ineligibleReasonAr'] as String? ?? 'غير متاح', style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton.icon(
+              onPressed: () async {
+                final reps = <Map<String, dynamic>>[];
+                for (final g in gaps) {
+                  if (g['requiresReplacement'] == true) {
+                    final asgId = g['assignmentId'] as String;
+                    final repId = selectedRepByAsg[asgId];
+                    if (repId != null) {
+                      reps.add({
+                        'assignmentId': asgId,
+                        'expectedAssignmentVersion': (g['currentAssignmentVersion'] as num).toInt(),
+                        'replacementEmployeeId': repId,
+                        'startAt': g['startAt'],
+                        'endAt': g['endAt'],
+                      });
+                    }
+                  }
+                }
+                final err = await ref.read(b1LiveProvider.notifier).decideLeaveRequest(
+                      leaveId: leaveId,
+                      version: leaveVersion,
+                      decision: 'approve',
+                      reason: 'معتمد مع التغطية',
+                      replacements: reps,
+                    );
+                if (!ctx.mounted) return;
+                if (err != null) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    SnackBar(content: Text(err), backgroundColor: AppColors.danger),
+                  );
+                } else {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('تم اعتماد الإجازة وتعيين البديل وتحديث جميع الجلسات في PostgreSQL!'),
+                      backgroundColor: AppColors.success,
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.check_circle_rounded, size: 18),
+              label: const Text('اعتماد الإجازة'),
+            ),
+          ],
+        ),
       ),
     );
   }
