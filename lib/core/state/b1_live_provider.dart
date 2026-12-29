@@ -200,6 +200,31 @@ class B1LiveController extends Notifier<B1LiveState> {
     });
   }
 
+  Future<B1Session?> loginWithPassword(String phoneE164, String password) async {
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      final session = await _api.loginWithPassword(phoneE164, password);
+      state = state.copyWith(
+        loading: false,
+        session: session,
+        clearChallenge: true,
+        clearError: true,
+      );
+      await refreshAll();
+      _startPolling();
+      return session;
+    } on B1ApiException catch (e) {
+      state = state.copyWith(loading: false, error: e.messageAr);
+      return null;
+    } catch (_) {
+      state = state.copyWith(
+        loading: false,
+        error: 'تعذّر الاتصال بالخادم. يرجى التحقق من الإنترنت والمحاولة مرة أخرى.',
+      );
+      return null;
+    }
+  }
+
   Future<bool> requestChallenge(String phoneE164) async {
     state = state.copyWith(loading: true, clearError: true);
     try {

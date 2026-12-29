@@ -356,11 +356,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Switch to Reports (B5) tab
-    await tester.tap(find.text('التقارير (B5)'));
+    // Switch to Reports tab
+    await tester.tap(find.text('التقارير'));
     await tester.pumpAndSettle();
 
-    expect(find.text('التقارير التشغيلية والمطابقة (B5B PostgreSQL)'), findsOneWidget);
+    expect(find.text('التقارير التشغيلية والمطابقة'), findsOneWidget);
     expect(find.text('مطابق 100% (0 فروق غير مفسّرة)'), findsOneWidget);
     expect(find.text('تنزيل ملف .xlsx'), findsOneWidget);
     expect(find.text('القنوات الخارجية معطّلة (محلي فقط)'), findsOneWidget);

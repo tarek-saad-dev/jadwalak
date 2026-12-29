@@ -20,6 +20,7 @@ public static class B1SchemaMigrator
         await ApplyMigration003Async(db, ct);
         await ApplyMigration004Async(db, ct);
         await ApplyMigration005Async(db, ct);
+        await ApplyMigration006Async(db, ct);
     }
 
     public static async Task ApplyMigration001OnlyAsync(JadwalakDbContext db, CancellationToken ct = default)
@@ -718,6 +719,28 @@ public static class B1SchemaMigrator
                 ON delivery_attempt_log(outbox_event_id, at DESC);
 
             INSERT INTO schema_migrations(id) VALUES ('0005_b5_excel_reports_delivery_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    public static async Task ApplyMigration006Async(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0006_prod_password_auth'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE account
+                ADD COLUMN IF NOT EXISTS password_hash TEXT,
+                ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+
+            INSERT INTO schema_migrations(id) VALUES ('0006_prod_password_auth');
             """, ct);
 
         await tx.CommitAsync(ct);

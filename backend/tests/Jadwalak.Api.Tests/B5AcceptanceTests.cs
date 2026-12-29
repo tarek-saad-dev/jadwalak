@@ -763,4 +763,32 @@ public sealed class B5AcceptanceTests : IAsyncLifetime
         Assert.True(status.DeliveredLocalCount >= 4);
         Assert.True(status.SuppressedCount >= 1);
     }
+
+    [Fact]
+    public async Task Phase1_PasswordLogin_Lockout_AndHealthEndpoint_WorkCleanly()
+    {
+        var client = _factory.CreateClient();
+
+        // 1. /health returns 200 ok with database check
+        var healthRes = await client.GetAsync("/health");
+        healthRes.EnsureSuccessStatusCode();
+        var healthJson = await healthRes.Content.ReadAsStringAsync();
+        Assert.Contains("\"database\":\"ok\"", healthJson);
+
+        // 2. Direct phone + password login succeeds without OTP
+        var okRes = await client.PostAsJsonAsync("/v1/auth/login", new PasswordLoginDto(AdminPhone, AuthService.DevDefaultPassword));
+        okRes.EnsureSuccessStatusCode();
+        var sess = await okRes.Content.ReadFromJsonAsync<SessionDto>(JsonOpts);
+        Assert.NotNull(sess);
+        Assert.Equal("admin", sess!.Identity.Role);
+
+        // 3. Invalid password returns 401 and locks account after 5 failures (429)
+        for (int i = 0; i < 5; i++)
+        {
+            var bad = await client.PostAsJsonAsync("/v1/auth/login", new PasswordLoginDto(AhmedPhone, "WrongPass123"));
+            Assert.Equal(HttpStatusCode.Unauthorized, bad.StatusCode);
+        }
+        var locked = await client.PostAsJsonAsync("/v1/auth/login", new PasswordLoginDto(AhmedPhone, AuthService.DevDefaultPassword));
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+    }
 }

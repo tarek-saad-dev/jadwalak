@@ -345,7 +345,7 @@ class _SupervisorAnnouncementsScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionHeader(
-            title: 'إرسال تعليم جديد (B4 PostgreSQL)',
+            title: 'إرسال تعليم جديد',
             subtitle:
                 'معاينة الجمهور المستهدف وتثبيت القائمة وقت النشر • لا تعديل بعد النشر (تصحيح مرتبط فقط)',
           ),

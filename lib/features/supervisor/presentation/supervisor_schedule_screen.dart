@@ -684,9 +684,9 @@ class _SupervisorScheduleScreenState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'استيراد ملف Excel حقيقي (.xlsx — B5A)',
+            title: 'استيراد ملف Excel (.xlsx)',
             subtitle:
-                'POST /v1/imports • رفع ومراجعة الخلايا وحل التعارضات ثم الاعتماد الذري كمسودة فقط',
+                'رفع ومراجعة الخلايا وحل التعارضات ثم الاعتماد الذري كمسودة فقط',
             trailing: FilledButton.icon(
               onPressed: b1.isOffline || selectedDraft == null
                   ? null
@@ -942,9 +942,9 @@ class _SupervisorScheduleScreenState
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: SegmentedButton<int>(
             segments: const [
-              ButtonSegment(value: 0, icon: Icon(Icons.calendar_view_week_rounded, size: 17), label: Text('محرر الجدول (B2)')),
-              ButtonSegment(value: 1, icon: Icon(Icons.chair_alt_rounded, size: 17), label: Text('حصص الإجازات (B3)')),
-              ButtonSegment(value: 2, icon: Icon(Icons.table_view_rounded, size: 17), label: Text('استيراد Excel (B5)')),
+              ButtonSegment(value: 0, icon: Icon(Icons.calendar_view_week_rounded, size: 17), label: Text('محرر الجدول')),
+              ButtonSegment(value: 1, icon: Icon(Icons.chair_alt_rounded, size: 17), label: Text('حصص الإجازات')),
+              ButtonSegment(value: 2, icon: Icon(Icons.table_view_rounded, size: 17), label: Text('استيراد Excel')),
             ],
             selected: {_subTab},
             onSelectionChanged: (s) => setState(() => _subTab = s.first),

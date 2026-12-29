@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using Jadwalak.Api.Background;
 using Jadwalak.Api.Data;
 using Jadwalak.Api.Domain;
@@ -32,12 +33,44 @@ builder.Services.AddScoped<ReportsAndExportService>();
 builder.Services.AddScoped<DeliveryEngineService>();
 builder.Services.AddHostedService<B1BackgroundWorker>();
 builder.Services.AddOpenApi();
-builder.Services.AddCors(opt => opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddRateLimiter(opt =>
+{
+    opt.RejectionStatusCode = 429;
+    var limit = builder.Environment.IsProduction() ? 15 : 1000;
+    opt.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "local",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = limit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+});
+
+var allowedOriginsRaw = builder.Configuration["AllowedOrigins"]
+    ?? Environment.GetEnvironmentVariable("JADWALAK_ALLOWED_ORIGINS");
+builder.Services.AddCors(opt => opt.AddDefaultPolicy(p =>
+{
+    if (!string.IsNullOrWhiteSpace(allowedOriginsRaw))
+    {
+        var origins = allowedOriginsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod();
+    }
+    else if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"))
+    {
+        p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod();
+    }
+    else
+    {
+        // Production without explicit AllowedOrigins defaults to same-origin only (Nginx reverse proxy)
+        p.WithOrigins("https://localhost").AllowAnyHeader().AllowAnyMethod();
+    }
+}));
 
 var app = builder.Build();
 
-// Explicit CLI modes: --migrate and --seed (NEVER resets DB automatically on startup!)
-if (args.Contains("--migrate") || args.Contains("--seed"))
+// Explicit CLI modes: --migrate, --seed, and --create-admin (NEVER resets DB automatically on startup!)
+if (args.Contains("--migrate") || args.Contains("--seed") || args.Contains("--create-admin"))
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<JadwalakDbContext>();
@@ -45,6 +78,53 @@ if (args.Contains("--migrate") || args.Contains("--seed"))
 
     await B1SchemaMigrator.ApplyMigrationsAsync(db);
     Console.WriteLine("Migrations applied cleanly.");
+
+    if (args.Contains("--create-admin"))
+    {
+        string? ArgVal(string flag)
+        {
+            var idx = Array.IndexOf(args, flag);
+            return idx >= 0 && idx + 1 < args.Length ? args[idx + 1] : null;
+        }
+        var phone = ArgVal("--phone") ?? throw new InvalidOperationException("Missing --phone +20...");
+        var pass = ArgVal("--password") ?? throw new InvalidOperationException("Missing --password ...");
+        var name = ArgVal("--name") ?? "مدير النظام";
+
+        var fac = await db.Facilities.FirstOrDefaultAsync();
+        if (fac == null)
+        {
+            fac = new Facility { Id = Guid.NewGuid(), Name = "مجمع حمامات السباحة", TimeZone = "Africa/Cairo", LockTick = 1 };
+            db.Facilities.Add(fac);
+            await db.SaveChangesAsync();
+        }
+        var existing = await db.Accounts.FirstOrDefaultAsync(a => a.PhoneE164 == phone);
+        if (existing != null)
+        {
+            existing.PasswordHash = AuthService.HashPassword(pass);
+            existing.Role = "admin";
+            existing.IsActive = true;
+            existing.DisplayName = name;
+            await db.SaveChangesAsync();
+            Console.WriteLine($"Updated admin account for {phone}.");
+        }
+        else
+        {
+            var accId = Guid.NewGuid();
+            db.Accounts.Add(new Account
+            {
+                Id = accId,
+                FacilityId = fac.Id,
+                PhoneE164 = phone,
+                DisplayName = name,
+                Role = "admin",
+                IsActive = true,
+                PasswordHash = AuthService.HashPassword(pass),
+            });
+            db.ViewerRevisions.Add(new ViewerRevision { AccountId = accId, Revision = 1, UpdatedAt = clock.UtcNow });
+            await db.SaveChangesAsync();
+            Console.WriteLine($"Created production admin account for {phone}.");
+        }
+    }
 
     if (args.Contains("--seed"))
     {
@@ -61,6 +141,15 @@ if (args.Contains("--migrate") || args.Contains("--seed"))
 }
 
 app.UseCors();
+app.UseRateLimiter();
+
+app.MapGet("/health", async (JadwalakDbContext db, CancellationToken ct) =>
+{
+    var canConnect = await db.Database.CanConnectAsync(ct);
+    return canConnect
+        ? Results.Ok(new { status = "ok", database = "ok", version = "1.0.0" })
+        : Results.Problem("Database unavailable", statusCode: 503);
+});
 
 // Unified Problem error handler matching Jadwalak-B1.openapi.yaml
 app.Use(async (ctx, next) =>
@@ -106,6 +195,16 @@ static Guid RequireIdempotencyKey(HttpContext ctx)
 }
 
 var v1 = app.MapGroup("/v1");
+
+// 1b. POST /v1/auth/login (Direct phone + password login — no OTP required for pilot)
+v1.MapPost("/auth/login", async (PasswordLoginDto body, AuthService auth, CancellationToken ct) =>
+    Results.Ok(await auth.LoginWithPasswordAsync(body, ct)))
+    .RequireRateLimiting("auth")
+    .WithName("login")
+    .Produces<SessionDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(422)
+    .Produces<ProblemDto>(429);
 
 // 1. POST /v1/auth/challenges
 v1.MapPost("/auth/challenges", async (ChallengeInDto body, AuthService auth, CancellationToken ct) =>

@@ -179,7 +179,7 @@ class EmployeeAnnouncementsScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'التعليمات التشغيلية (B4 PostgreSQL • ${items.length})',
+            title: 'التعليمات التشغيلية (${items.length})',
             subtitle: 'تُرتّب المثبّتة أولًا ثم الأحدث • يُسجّل أول فتح مرة واحدة عند فتح التفاصيل',
           ),
           const SizedBox(height: 12),

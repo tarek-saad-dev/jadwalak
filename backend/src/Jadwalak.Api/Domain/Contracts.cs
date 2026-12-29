@@ -10,6 +10,8 @@ public sealed record ChallengeDto(Guid ChallengeId, DateTimeOffset ExpiresAt);
 
 public sealed record VerifyDto(Guid ChallengeId, string Code);
 
+public sealed record PasswordLoginDto(string Phone, string Password);
+
 public sealed record IdentityDto(
     Guid AccountId,
     string DisplayName,

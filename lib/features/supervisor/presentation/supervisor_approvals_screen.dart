@@ -365,8 +365,8 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'طلبات الإجازة المعلّقة (B3 PostgreSQL • ${pendingLeaves.length})',
-            subtitle: 'معاينة أثر العجز بالدقيقة واختيار بديل لكل فجوة قبل الاعتماد الذري',
+            title: 'طلبات الإجازة المعلّقة (${pendingLeaves.length})',
+            subtitle: 'معاينة أثر العجز بالدقيقة واختيار بديل لكل فجوة قبل الاعتماد',
           ),
           const SizedBox(height: 10),
           if (pendingLeaves.isEmpty)
@@ -449,8 +449,8 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
             }),
           const SizedBox(height: 20),
           SectionHeader(
-            title: 'طلبات العدول عن إجازة معتمدة (B3 • ${pendingReversals.length})',
-            subtitle: 'GET /v1/leave-reversals • قرار صريح من المشرف دون استرداد تلقائي لخانة مشغولة',
+            title: 'طلبات العدول عن إجازة معتمدة (${pendingReversals.length})',
+            subtitle: 'قرار صريح من المشرف دون استرداد تلقائي لخانة مشغولة',
           ),
           const SizedBox(height: 10),
           if (pendingReversals.isEmpty)
@@ -544,8 +544,8 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
             }),
           const SizedBox(height: 20),
           const SectionHeader(
-            title: 'صندوق مراجعة التبديلات (B1 PostgreSQL)',
-            subtitle: 'GET /v1/swaps?scope=review • الاعتماد يبدّل الخانتين ذريًا ويحدّث جميع الجلسات',
+            title: 'صندوق مراجعة التبديلات',
+            subtitle: 'الاعتماد يبدّل الخانتين معًا ويحدّث جميع الجلسات تلقائيًا',
           ),
           const SizedBox(height: 12),
           if (pending.isEmpty)

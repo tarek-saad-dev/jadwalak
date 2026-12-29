@@ -51,6 +51,9 @@ public sealed class Account
     /// <summary>employee | supervisor | admin</summary>
     public string Role { get; set; } = "employee";
     public bool IsActive { get; set; } = true;
+    public string? PasswordHash { get; set; }
+    public int FailedLoginAttempts { get; set; }
+    public DateTimeOffset? LockedUntil { get; set; }
 }
 
 public sealed class AccountScope

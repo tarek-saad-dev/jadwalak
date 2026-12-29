@@ -316,6 +316,15 @@ class B1ApiClient {
     );
   }
 
+  Future<B1Session> loginWithPassword(String phoneE164, String password) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/auth/login'),
+      headers: _headers(),
+      body: jsonEncode({'phone': phoneE164, 'password': password}),
+    );
+    return B1Session.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
   Future<({String challengeId, DateTime expiresAt})> requestChallenge(
     String phoneE164,
   ) async {

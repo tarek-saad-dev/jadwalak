@@ -104,6 +104,9 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.DisplayName).HasColumnName("display_name");
             e.Property(x => x.Role).HasColumnName("role");
             e.Property(x => x.IsActive).HasColumnName("is_active");
+            e.Property(x => x.PasswordHash).HasColumnName("password_hash");
+            e.Property(x => x.FailedLoginAttempts).HasColumnName("failed_login_attempts");
+            e.Property(x => x.LockedUntil).HasColumnName("locked_until");
         });
 
         b.Entity<AccountScope>(e =>

@@ -254,8 +254,8 @@ class AppShell extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: StatusBadge(
-                label: 'B1 الحي • Rev ${b1.revision}',
-                tone: SemanticTone.success,
+                label: b1.isOffline ? 'غير متصل' : 'متصل',
+                tone: b1.isOffline ? SemanticTone.danger : SemanticTone.success,
                 compact: true,
               ),
             ),

@@ -48,12 +48,12 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
                 const ButtonSegment(
                   value: 1,
                   icon: Icon(Icons.how_to_reg_rounded, size: 17),
-                  label: Text('حضور اليوم (B4)'),
+                  label: Text('حضور اليوم'),
                 ),
                 const ButtonSegment(
                   value: 2,
                   icon: Icon(Icons.analytics_rounded, size: 17),
-                  label: Text('التقارير (B5)'),
+                  label: Text('التقارير'),
                 ),
               ],
               selected: {_subTab},
@@ -77,7 +77,7 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
                         const SizedBox(height: 12),
                         SectionHeader(
                           title: 'دليل الفريق ضمن نطاقك (${filtered.length})',
-                          subtitle: 'GET /v1/employees • B2 PostgreSQL',
+                          subtitle: 'المنقذون النشطون ونقاط الأهلية المعتمدة',
                         ),
                         const SizedBox(height: 10),
                         ...filtered.map((e) {
@@ -184,7 +184,7 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
           SectionHeader(
             title: 'سجل الحضور التشغيلي ($activeDate)',
             subtitle:
-                'GET /v1/attendance • حاضرون فريدون: $presentUnique | إجمالي التكليفات: $totalAssignments',
+                'حاضرون فريدون: $presentUnique | إجمالي التكليفات: $totalAssignments',
             trailing: OutlinedButton.icon(
               onPressed: () async {
                 final picked = await showDatePicker(
@@ -530,87 +530,88 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'التقارير التشغيلية والمطابقة (B5B PostgreSQL)',
+            title: 'التقارير التشغيلية والمطابقة',
             subtitle: rep != null
-                ? 'النطاق: ${rep['fromDate']} → ${rep['toDate']} • التوقيت: ${rep['timeZone']} • نسخة المصدر v${rep['sourceVersion']}'
-                : 'GET /v1/reports/summary • جاري تحميل التقرير...',
-            trailing: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final det = await ref
-                        .read(b1LiveProvider.notifier)
-                        .fetchReportDetails();
-                    if (!context.mounted || det == null) return;
-                    final rows = (det['items'] as List? ?? [])
-                        .cast<Map<String, dynamic>>();
-                    showDialog<void>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text('تفاصيل التقرير (${det['totalCount']} صف)'),
-                        content: SizedBox(
-                          width: 520,
-                          height: 400,
-                          child: rows.isEmpty
-                              ? const Center(child: Text('لا توجد صفوف في هذا النطاق.'))
-                              : ListView.separated(
-                                  itemCount: rows.length,
-                                  separatorBuilder: (_, _) => const Divider(height: 1),
-                                  itemBuilder: (_, idx) {
-                                    final r = rows[idx];
-                                    return ListTile(
-                                      dense: true,
-                                      title: Text('${r['employeeName']} — ${r['locationName']} (${r['workDate']})'),
-                                      subtitle: Text('${r['noteAr']} • ${r['minutes']} دقيقة'),
-                                      trailing: StatusBadge(
-                                        label: r['status'] as String? ?? '',
-                                        tone: SemanticTone.turquoise,
-                                        compact: true,
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                        actions: [
-                          FilledButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('إغلاق'),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.list_alt_rounded, size: 17),
-                  label: const Text('عرض التفاصيل'),
-                ),
-                FilledButton.icon(
-                  onPressed: b1.isOffline
-                      ? null
-                      : () async {
-                          final res = await ref
-                              .read(b1LiveProvider.notifier)
-                              .generateXlsxExport();
-                          if (!context.mounted) return;
-                          if (res.error != null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(res.error!), backgroundColor: AppColors.danger),
-                            );
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('تم توليد ملف Excel (.xlsx) ومطابقته تلقائيًا مع PostgreSQL.'),
-                                backgroundColor: AppColors.success,
+                ? 'النطاق: ${rep['fromDate']} → ${rep['toDate']} • التوقيت: ${rep['timeZone']}'
+                : 'جاري تحميل التقرير...',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final det = await ref
+                      .read(b1LiveProvider.notifier)
+                      .fetchReportDetails();
+                  if (!context.mounted || det == null) return;
+                  final rows = (det['items'] as List? ?? [])
+                      .cast<Map<String, dynamic>>();
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text('تفاصيل التقرير (${det['totalCount']} صف)'),
+                      content: SizedBox(
+                        width: 520,
+                        height: 400,
+                        child: rows.isEmpty
+                            ? const Center(child: Text('لا توجد صفوف في هذا النطاق.'))
+                            : ListView.separated(
+                                itemCount: rows.length,
+                                separatorBuilder: (_, _) => const Divider(height: 1),
+                                itemBuilder: (_, idx) {
+                                  final r = rows[idx];
+                                  return ListTile(
+                                    dense: true,
+                                    title: Text('${r['employeeName']} — ${r['locationName']} (${r['workDate']})'),
+                                    subtitle: Text('${r['noteAr']} • ${r['minutes']} دقيقة'),
+                                    trailing: StatusBadge(
+                                      label: r['status'] as String? ?? '',
+                                      tone: SemanticTone.turquoise,
+                                      compact: true,
+                                    ),
+                                  );
+                                },
                               ),
-                            );
-                          }
-                        },
-                  icon: const Icon(Icons.file_download_rounded, size: 17),
-                  label: const Text('تصدير Excel حقيقي (.xlsx)'),
-                ),
-              ],
-            ),
+                      ),
+                      actions: [
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('إغلاق'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.list_alt_rounded, size: 17),
+                label: const Text('عرض التفاصيل'),
+              ),
+              FilledButton.icon(
+                onPressed: b1.isOffline
+                    ? null
+                    : () async {
+                        final res = await ref
+                            .read(b1LiveProvider.notifier)
+                            .generateXlsxExport();
+                        if (!context.mounted) return;
+                        if (res.error != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(res.error!), backgroundColor: AppColors.danger),
+                          );
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('تم توليد ملف Excel (.xlsx) ومطابقته تلقائيًا.'),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.file_download_rounded, size: 17),
+                label: const Text('تصدير Excel (.xlsx)'),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           if (rep != null) ...[
@@ -751,8 +752,8 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
           ],
           const SizedBox(height: 20),
           const SectionHeader(
-            title: 'محرك التنبيهات والتسليم المحلي (B5C Outbox)',
-            subtitle: 'GET /v1/notifications/delivery-status • القنوات الخارجية مغلقة محليًا بدون تكلفة',
+            title: 'حالة تسليم الإشعارات',
+            subtitle: 'متابعة تسليم التنبيهات والإشعارات الداخلية',
           ),
           const SizedBox(height: 10),
           if (del != null)

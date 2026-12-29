@@ -432,7 +432,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'لوحة التشغيل اللحظية — خادم B4 الحقيقي (PostgreSQL)',
+                        'لوحة التشغيل اللحظية',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 19,
@@ -441,7 +441,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف • تحديث تلقائي عبر /v1/me/revision',
+                        'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.8),
                           fontSize: 12.5,
@@ -469,7 +469,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
 
           // Live B4 Deficit Incidents Section
           SectionHeader(
-            title: 'حوادث العجز التشغيلية (B4 • ${b1.incidents.length})',
+            title: 'حوادث العجز التشغيلية (${b1.incidents.length})',
             subtitle: 'لا يختفي العجز قبل تسجيل وصول البديل • إسناد البديل أو التصعيد الفوري',
             trailing: OutlinedButton.icon(
               onPressed: () => context.go('/supervisor/team'),
@@ -617,7 +617,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
           if (locSummaries.isNotEmpty) ...[
             const SizedBox(height: 18),
             const SectionHeader(
-              title: 'التغطية الفعلية للنقاط الآن (B4)',
+              title: 'التغطية الفعلية للنقاط الآن',
               subtitle: 'تُفرّق بين الحاضر الفعلي وغير المسجل والغائب والعجز المؤكد',
             ),
             const SizedBox(height: 10),
@@ -658,7 +658,7 @@ class SupervisorDashboardScreen extends ConsumerWidget {
           const SizedBox(height: 20),
           SectionHeader(
             title: 'جدول المجمع في نطاقك (${b1.rosterDate})',
-            subtitle: 'GET /v1/roster — يتحدث تلقائيًا فور اعتماد أي تبديل أو بديل',
+            subtitle: 'يتحدث تلقائيًا فور اعتماد أي تبديل أو بديل',
             trailing: FilledButton.icon(
               onPressed: () => context.go('/supervisor/approvals'),
               icon: const Icon(Icons.fact_check_rounded, size: 17),
