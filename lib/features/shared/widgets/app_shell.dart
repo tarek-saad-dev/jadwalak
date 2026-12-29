@@ -128,6 +128,7 @@ class AppShell extends ConsumerWidget {
     final snapshot = ref.watch(jadwalakProvider);
     final emp = ref.watch(currentEmployeeProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
+    final backendConnected = ref.watch(backendConnectedProvider);
     final destinations = _destinationsFor(session.activeRole);
 
     final selectedIndex = destinations.indexWhere(
@@ -453,13 +454,33 @@ class AppShell extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'وضع العرض التفاعلي',
-                              style: TextStyle(
-                                color: AppColors.turquoiseLight,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: backendConnected && !session.isOffline
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFFFBBF24),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    backendConnected && !session.isOffline
+                                        ? 'متصل بالخادم (PostgreSQL /v1)'
+                                        : 'وضع العرض المحلي',
+                                    style: const TextStyle(
+                                      color: AppColors.turquoiseLight,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 6),
                             Wrap(

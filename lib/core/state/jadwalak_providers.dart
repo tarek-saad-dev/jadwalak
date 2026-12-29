@@ -1,7 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../domain/models.dart';
 import '../repositories/jadwalak_repository.dart';
+import '../utils/arabic_formatters.dart';
+import '../../data/api/jadwalak_api_client.dart';
 import '../../data/mock/mock_jadwalak_repository.dart';
 import '../../data/mock/mock_seed_data.dart';
 
@@ -106,19 +109,61 @@ final sessionProvider = NotifierProvider<SessionNotifier, SessionState>(
   SessionNotifier.new,
 );
 
-/// Replaceable repository provider (swap MockJadwalakRepository with ApiJadwalakRepository later).
+/// Replaceable repository provider (local rule engine + optional live /v1 PostgreSQL sync).
 final jadwalakRepositoryProvider = Provider<JadwalakRepository>((ref) {
   return MockJadwalakRepository();
 });
 
-/// Reactive operational state notifier wrapping [JadwalakRepository].
+final jadwalakApiClientProvider = Provider<JadwalakApiClient>((ref) {
+  return JadwalakApiClient();
+});
+
+class BackendConnectedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void setConnected(bool value) => state = value;
+}
+
+final backendConnectedProvider =
+    NotifierProvider<BackendConnectedNotifier, bool>(
+  BackendConnectedNotifier.new,
+);
+
+/// Reactive operational state notifier wrapping [JadwalakRepository] with live `/v1` PostgreSQL sync.
 class JadwalakController extends Notifier<JadwalakSnapshot> {
   late JadwalakRepository _repo;
+  late JadwalakApiClient _api;
 
   @override
   JadwalakSnapshot build() {
     _repo = ref.watch(jadwalakRepositoryProvider);
+    _api = ref.watch(jadwalakApiClientProvider);
+    // Hydrate from live Backend /v1 PostgreSQL if reachable (non-blocking)
+    unawaited(syncFromBackend());
     return _repo.getSnapshot();
+  }
+
+  Future<void> syncFromBackend() async {
+    if (ref.read(sessionProvider).isOffline) return;
+    final remote = await _api.fetchSnapshot();
+    if (remote != null) {
+      ref.read(backendConnectedProvider.notifier).setConnected(true);
+      state = remote;
+    }
+  }
+
+  void _syncMutation(
+    String path, {
+    required String actorId,
+    required Map<String, dynamic> body,
+    String method = 'POST',
+  }) {
+    if (!ref.read(backendConnectedProvider)) return;
+    unawaited(
+      _api
+          .postMutation(path, actorId: actorId, body: body, method: method)
+          .then((_) => syncFromBackend()),
+    );
   }
 
   void _refresh() {
@@ -150,6 +195,18 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       reason: reason,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/leaves',
+        actorId: employeeId,
+        body: {
+          'employeeId': employeeId,
+          'date': ArabicFormatters.dateKey(date),
+          'type': type.name,
+          'reason': reason,
+        },
+      );
+    }
     return res;
   }
 
@@ -159,6 +216,9 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
     final actorId = ref.read(sessionProvider).activeEmployeeId;
     final res = _repo.withdrawLeaveRequest(requestId: requestId, actorId: actorId);
     _refresh();
+    if (res.success) {
+      _syncMutation('/leaves/$requestId/withdraw', actorId: actorId, body: {});
+    }
     return res;
   }
 
@@ -179,6 +239,18 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       note: note,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/leaves/$requestId/decision',
+        actorId: supId,
+        body: {
+          'supervisorId': supId,
+          'approve': approve,
+          'replacementEmployeeId': replacementEmployeeId,
+          'note': note,
+        },
+      );
+    }
     return res;
   }
 
@@ -195,6 +267,17 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       peerAssignmentId: peerAssignmentId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/swaps',
+        actorId: actorId,
+        body: {
+          'requesterId': actorId,
+          'requesterAssignmentId': requesterAssignmentId,
+          'peerAssignmentId': peerAssignmentId,
+        },
+      );
+    }
     return res;
   }
 
@@ -211,6 +294,13 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       accept: accept,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/swaps/$swapId/reply',
+        actorId: actorId,
+        body: {'peerId': actorId, 'accept': accept},
+      );
+    }
     return res;
   }
 
@@ -229,6 +319,13 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       note: note,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/swaps/$swapId/decision',
+        actorId: supId,
+        body: {'supervisorId': supId, 'approve': approve, 'note': note},
+      );
+    }
     return res;
   }
 
@@ -238,6 +335,9 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
     final actorId = ref.read(sessionProvider).activeEmployeeId;
     final res = _repo.cancelSwapRequest(swapId: swapId, requesterId: actorId);
     _refresh();
+    if (res.success) {
+      _syncMutation('/swaps/$swapId/cancel', actorId: actorId, body: {});
+    }
     return res;
   }
 
@@ -264,6 +364,22 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       reason: reason,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/replacements',
+        actorId: supId,
+        body: {
+          'locationId': locationId,
+          'workDate': ArabicFormatters.dateKey(workDate),
+          'start': start.toUtc().toIso8601String(),
+          'end': end.toUtc().toIso8601String(),
+          'templateId': templateId,
+          'employeeId': employeeId,
+          'supervisorId': supId,
+          'reason': reason,
+        },
+      );
+    }
     return res;
   }
 
@@ -284,6 +400,19 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       splitAt: splitAt,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/attendance/$assignmentId',
+        actorId: supId,
+        method: 'PUT',
+        body: {
+          'status': status.name,
+          'supervisorId': supId,
+          'note': note,
+          'splitAt': splitAt?.toUtc().toIso8601String(),
+        },
+      );
+    }
     return res;
   }
 
@@ -297,6 +426,14 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       supervisorId: supId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/quotas/$quotaId',
+        actorId: supId,
+        method: 'PUT',
+        body: {'newCap': newCap, 'supervisorId': supId},
+      );
+    }
     return res;
   }
 
@@ -313,6 +450,17 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       reason: reason,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/periods/${state.period.id}/status',
+        actorId: actorId,
+        body: {
+          'newStatus': newStatus.name,
+          'actorId': actorId,
+          'reason': reason,
+        },
+      );
+    }
     return res;
   }
 
@@ -339,6 +487,22 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       correctionOfId: correctionOfId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/announcements',
+        actorId: actorId,
+        body: {
+          'title': title,
+          'body': body,
+          'priority': priority.name,
+          'audienceLabel': audienceLabel,
+          'recipientIds': recipientIds,
+          'authorId': actorId,
+          'isPinned': isPinned,
+          'correctionOfId': correctionOfId,
+        },
+      );
+    }
     return res;
   }
 
@@ -349,17 +513,33 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       employeeId: actorId,
     );
     _refresh();
+    _syncMutation(
+      '/announcements/$announcementId/read',
+      actorId: actorId,
+      body: {'employeeId': actorId},
+    );
   }
 
   void markNotificationRead(String notificationId) {
+    final actorId = ref.read(sessionProvider).activeEmployeeId;
     _repo.markNotificationRead(notificationId);
     _refresh();
+    _syncMutation(
+      '/notifications/$notificationId/read',
+      actorId: actorId,
+      body: {},
+    );
   }
 
   void markAllNotificationsRead() {
     final actorId = ref.read(sessionProvider).activeEmployeeId;
     _repo.markAllNotificationsRead(actorId);
     _refresh();
+    _syncMutation(
+      '/notifications/read-all',
+      actorId: actorId,
+      body: {'recipientId': actorId},
+    );
   }
 
   ActionResult updateSwapPreference(SwapPreference preference) {
@@ -371,6 +551,14 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       preference: preference,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/employees/$actorId/swap-preference',
+        actorId: actorId,
+        method: 'PUT',
+        body: {'preference': preference.name},
+      );
+    }
     return res;
   }
 
@@ -389,6 +577,14 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       adminId: adminId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/admin/employees/$employeeId',
+        actorId: adminId,
+        method: 'PUT',
+        body: {'role': role.name, 'isActive': isActive, 'adminId': adminId},
+      );
+    }
     return res;
   }
 
@@ -407,6 +603,18 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       adminId: adminId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/admin/locations/$locationId',
+        actorId: adminId,
+        method: 'PUT',
+        body: {
+          'requiredPerShift': requiredPerShift,
+          'isActive': isActive,
+          'adminId': adminId,
+        },
+      );
+    }
     return res;
   }
 
@@ -419,6 +627,25 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       adminId: adminId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/admin/settings',
+        actorId: adminId,
+        method: 'PUT',
+        body: {
+          'adminId': adminId,
+          'settings': {
+            'weekStartDay': settings.weekStartDay,
+            'normalLeaveNoticeHours': settings.normalLeaveNoticeHours,
+            'swapExpiryHours': settings.swapExpiryHours,
+            'blockPublishOnDeficit': settings.blockPublishOnDeficit,
+            'openSwapsEnabled': settings.openSwapsEnabled,
+            'minRestBetweenShiftsHours': settings.minRestBetweenShiftsHours,
+            'supervisorContactPhone': settings.supervisorContactPhone,
+          },
+        },
+      );
+    }
     return res;
   }
 
@@ -435,6 +662,16 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
       actorId: actorId,
     );
     _refresh();
+    if (res.success) {
+      _syncMutation(
+        '/imports/rows/$rowId/resolve',
+        actorId: actorId,
+        body: {
+          'resolvedEmployeeName': resolvedEmployeeName,
+          'actorId': actorId,
+        },
+      );
+    }
     return res;
   }
 
@@ -444,6 +681,9 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
     final actorId = ref.read(sessionProvider).activeEmployeeId;
     final res = _repo.commitImportBatch(actorId: actorId);
     _refresh();
+    if (res.success) {
+      _syncMutation('/imports/commit', actorId: actorId, body: {'actorId': actorId});
+    }
     return res;
   }
 }
