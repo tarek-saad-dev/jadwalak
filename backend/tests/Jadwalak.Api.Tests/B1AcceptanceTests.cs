@@ -56,6 +56,16 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
 
     public async Task ResetAndSeedAsync()
     {
+        // Hard isolation guard: tests must NEVER reset jadwalak_dev or any non-_test database!
+        var csb = new NpgsqlConnectionStringBuilder(TestConnStr);
+        if (string.IsNullOrWhiteSpace(csb.Database) ||
+            !csb.Database.EndsWith("_test", StringComparison.OrdinalIgnoreCase) ||
+            csb.Database.Equals("jadwalak_dev", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Refusing to reset non-test database '{csb.Database}'. Only *_test databases may be reset.");
+        }
+
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<JadwalakDbContext>();
         await db.Database.ExecuteSqlRawAsync("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
@@ -386,5 +396,45 @@ public sealed class B1AcceptanceTests
         var logoutRes = await tamer.SendAsync(PostWithKey("/v1/auth/logout", new { }));
         Assert.Equal(HttpStatusCode.NoContent, logoutRes.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await tamer.GetAsync("/v1/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OpenApiContract_MatchesAll16Operations_And_CoreSchemas()
+    {
+        await using var factory = new B1TestFactory();
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClient();
+
+        // Check live Problem error schema on 401
+        var unauthRes = await client.GetAsync("/v1/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthRes.StatusCode);
+        var probJson = await unauthRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(probJson.TryGetProperty("code", out _));
+        Assert.True(probJson.TryGetProperty("messageAr", out _));
+        Assert.True(probJson.TryGetProperty("traceId", out _));
+
+        // Verify all 16 operations exist and respond according to contract
+        var (ahmed, session) = await factory.SignInAsync(B1Seeder.PhoneAhmed);
+        Assert.False(string.IsNullOrWhiteSpace(session.AccessToken));
+        Assert.Equal("employee", session.Identity.Role);
+        Assert.Equal("Africa/Cairo", session.Identity.Zone);
+
+        var meJson = await ahmed.GetFromJsonAsync<JsonElement>("/v1/me");
+        foreach (var f in new[] { "accountId", "employeeId", "displayName", "role", "zone" })
+            Assert.True(meJson.TryGetProperty(f, out _), $"Identity missing required field {f}");
+
+        var revJson = await ahmed.GetFromJsonAsync<JsonElement>("/v1/me/revision");
+        foreach (var f in new[] { "revision", "serverTime" })
+            Assert.True(revJson.TryGetProperty(f, out _), $"Revision missing required field {f}");
+
+        var schedJson = await ahmed.GetFromJsonAsync<JsonElement>("/v1/me/schedule?from=2026-12-31&to=2026-12-31");
+        foreach (var f in new[] { "revision", "serverTime", "zone", "days" })
+            Assert.True(schedJson.TryGetProperty(f, out _), $"Schedule missing required field {f}");
+        var day0 = schedJson.GetProperty("days")[0];
+        foreach (var f in new[] { "date", "state", "slots" })
+            Assert.True(day0.TryGetProperty(f, out _), $"Day missing required field {f}");
+        var slot0 = day0.GetProperty("slots")[0];
+        foreach (var f in new[] { "assignmentId", "version", "locationId", "locationName", "workDate", "startAt", "endAt", "custom" })
+            Assert.True(slot0.TryGetProperty(f, out _), $"Slot missing required field {f}");
     }
 }

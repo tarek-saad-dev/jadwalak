@@ -18,6 +18,18 @@ class _AdminConsoleScreenState extends ConsumerState<AdminConsoleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(sessionProvider).isLiveB1) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: StateNoticeCard(
+            icon: Icons.admin_panel_settings_outlined,
+            title: 'غير متاح في هذه النسخة (B1)',
+            message: 'لوحة إدارة المستخدمين والنقاط والسياسات مجدولة للدفعة B2.',
+          ),
+        ),
+      );
+    }
     final isNarrow = MediaQuery.sizeOf(context).width < 680;
     const tabs = <(int id, IconData icon, String label)>[
       (0, Icons.manage_accounts_rounded, 'المستخدمون'),

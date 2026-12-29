@@ -11,6 +11,18 @@ class EmployeeAnnouncementsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(sessionProvider).isLiveB1) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: StateNoticeCard(
+            icon: Icons.campaign_outlined,
+            title: 'غير متاح في هذه النسخة (B1)',
+            message: 'لوحة التعليمات مجدولة للتنفيذ في الدفعة B4.',
+          ),
+        ),
+      );
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final emp = ref.watch(currentEmployeeProvider);
     final now = DateTime.now();

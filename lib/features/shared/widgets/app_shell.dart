@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
@@ -126,9 +127,14 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final snapshot = ref.watch(jadwalakProvider);
+    final b1 = ref.watch(b1LiveProvider);
     final emp = ref.watch(currentEmployeeProvider);
-    final unreadCount = ref.watch(unreadNotificationsCountProvider);
-    final backendConnected = ref.watch(backendConnectedProvider);
+    final unreadCount = session.isLiveB1
+        ? b1.unreadAlertsCount
+        : ref.watch(unreadNotificationsCountProvider);
+    final displayName =
+        session.isLiveB1 ? (b1.session?.identity.displayName ?? '') : emp.name;
+    final roleLabel = session.activeRole.arabicLabel;
     final destinations = _destinationsFor(session.activeRole);
 
     final selectedIndex = destinations.indexWhere(
@@ -228,12 +234,12 @@ class AppShell extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isDesktop ? 'جدولك — ${emp.role.arabicLabel}' : 'جدولك',
+                  isDesktop ? 'جدولك — $roleLabel' : 'جدولك',
                   style: Theme.of(context).textTheme.titleMedium,
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  emp.name,
+                  displayName,
                   style: Theme.of(context).textTheme.labelSmall,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -243,7 +249,35 @@ class AppShell extends ConsumerWidget {
         ],
       ),
       actions: [
-        // Development-Only Role Switcher
+        if (session.isLiveB1) ...[
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: StatusBadge(
+                label: 'B1 الحي • Rev ${b1.revision}',
+                tone: SemanticTone.success,
+                compact: true,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'تحديث من PostgreSQL',
+            onPressed: b1.loading
+                ? null
+                : () => ref.read(b1LiveProvider.notifier).refreshAll(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'تسجيل الخروج من B1',
+            onPressed: () async {
+              await ref.read(b1LiveProvider.notifier).logout();
+              ref.read(sessionProvider.notifier).logout();
+              if (context.mounted) context.go('/login');
+            },
+            icon: const Icon(Icons.logout_rounded),
+          ),
+        ] else
+        // Development-Only Role Switcher (Demo Mode only)
         PopupMenuButton<UserRole>(
           tooltip: 'تبديل الدور (وضع التطوير)',
           onSelected: (role) => _switchRole(context, ref, role),
@@ -460,7 +494,7 @@ class AppShell extends ConsumerWidget {
                                   width: 8,
                                   height: 8,
                                   decoration: BoxDecoration(
-                                    color: backendConnected && !session.isOffline
+                                    color: session.isLiveB1
                                         ? const Color(0xFF34D399)
                                         : const Color(0xFFFBBF24),
                                     shape: BoxShape.circle,
@@ -469,9 +503,9 @@ class AppShell extends ConsumerWidget {
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    backendConnected && !session.isOffline
-                                        ? 'متصل بالخادم (PostgreSQL /v1)'
-                                        : 'وضع العرض المحلي',
+                                    session.isLiveB1
+                                        ? 'متصل بخادم B1 (PostgreSQL)'
+                                        : 'وضع العرض المحلي (Demo)',
                                     style: const TextStyle(
                                       color: AppColors.turquoiseLight,
                                       fontSize: 11,
@@ -483,39 +517,40 @@ class AppShell extends ConsumerWidget {
                               ],
                             ),
                             const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: UserRole.values.map((r) {
-                                final isCur = session.activeRole == r;
-                                return InkWell(
-                                  onTap: () => _switchRole(context, ref, r),
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isCur
-                                          ? AppColors.turquoise
-                                          : Colors.white12,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      r.arabicLabel,
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.5,
-                                        fontWeight: isCur
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
+                            if (!session.isLiveB1)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: UserRole.values.map((r) {
+                                  final isCur = session.activeRole == r;
+                                  return InkWell(
+                                    onTap: () => _switchRole(context, ref, r),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isCur
+                                            ? AppColors.turquoise
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        r.arabicLabel,
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5,
+                                          fontWeight: isCur
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
+                                  );
+                                }).toList(),
+                              ),
                             const SizedBox(height: 8),
                             SizedBox(
                               width: double.infinity,
@@ -531,11 +566,13 @@ class AppShell extends ConsumerWidget {
                                     vertical: 4,
                                   ),
                                 ),
-                                onPressed: () => context.go('/b1-live'),
+                                onPressed: () => context.go('/login'),
                                 icon: const Icon(Icons.dns_rounded, size: 14),
-                                label: const Text(
-                                  'خادم B1 (PostgreSQL)',
-                                  style: TextStyle(fontSize: 11.5),
+                                label: Text(
+                                  session.isLiveB1
+                                      ? 'تبديل الحساب (تسجيل الدخول)'
+                                      : 'دخول خادم B1 الحقيقي',
+                                  style: const TextStyle(fontSize: 11.5),
                                 ),
                               ),
                             ),

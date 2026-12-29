@@ -1,5 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/utils/arabic_formatters.dart';
 import '../../shared/widgets/common_widgets.dart';
@@ -10,8 +11,57 @@ class NotificationsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(jadwalakProvider);
     final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      final b1 = ref.watch(b1LiveProvider);
+      final now = DateTime.now();
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeader(
+              title: 'صندوق الإشعارات (B1 PostgreSQL)',
+              subtitle: 'GET /v1/notifications • أول قراءة تُسجّل عبر POST /read (204)',
+            ),
+            const SizedBox(height: 12),
+            if (b1.alerts.isEmpty)
+              const StateNoticeCard(
+                icon: Icons.notifications_none_rounded,
+                title: 'لا توجد إشعارات',
+                message: 'ستظهر إشعارات طلبات التبديل والقرارات هنا تلقائيًا.',
+              )
+            else
+              ...b1.alerts.map(
+                (a) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.notifications_active_outlined),
+                      title: Text(a.kind),
+                      subtitle: Text(ArabicFormatters.relativeTime(a.createdAt, now)),
+                      trailing: a.readAt == null
+                          ? FilledButton.tonal(
+                              onPressed: () => ref
+                                  .read(b1LiveProvider.notifier)
+                                  .markAlertRead(a.id),
+                              child: const Text('تأكيد القراءة'),
+                            )
+                          : const StatusBadge(
+                              label: 'مقروء',
+                              tone: SemanticTone.success,
+                              compact: true,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final snapshot = ref.watch(jadwalakProvider);
     final now = DateTime.now();
 
     final mine = snapshot.notifications

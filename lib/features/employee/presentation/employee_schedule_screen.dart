@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
+import '../../../data/api/b1_api_client.dart';
 import '../../shared/widgets/common_widgets.dart';
 
 /// Employee Tab 1 — جدولي (Today & Tomorrow, 15-day strip, Monthly Calendar, Shift Details & Swap).
@@ -24,6 +26,10 @@ class _EmployeeScheduleScreenState
 
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      return _buildLiveB1Schedule(context);
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final emp = ref.watch(currentEmployeeProvider);
     final today = ArabicFormatters.dateOnly(DateTime.now());
@@ -407,6 +413,267 @@ class _EmployeeScheduleScreenState
                 );
               }),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveB1Schedule(BuildContext context) {
+    final b1 = ref.watch(b1LiveProvider);
+    final identity = b1.session?.identity;
+    final sched = b1.schedule;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [AppColors.navyDeep, AppColors.navyMid],
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'مرحبًا، ${identity?.displayName ?? ''}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'جدولك المنشور من خادم B1 (PostgreSQL) • تحديث تلقائي كل 4 ثوانٍ',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                StatusBadge(
+                  label: 'Rev ${b1.revision}',
+                  tone: SemanticTone.turquoise,
+                  icon: Icons.verified_rounded,
+                ),
+              ],
+            ),
+          ),
+          if (b1.error != null) ...[
+            const SizedBox(height: 12),
+            StateNoticeCard(
+              icon: Icons.cloud_off_rounded,
+              title: 'تعذّر التحديث من خادم B1',
+              message: b1.error!,
+              tone: SemanticTone.danger,
+              actionLabel: 'إعادة المحاولة',
+              onAction: () => ref.read(b1LiveProvider.notifier).refreshAll(),
+            ),
+          ],
+          const SizedBox(height: 16),
+          const SectionHeader(
+            title: 'جدولي المنشور',
+            subtitle: 'اضغط على أي وردية لعرض التفاصيل أو طلب تبديل موجّه',
+          ),
+          const SizedBox(height: 10),
+          if (sched == null)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else ...sched.days
+              .where((d) => d.state == 'working' || d.state == 'rest')
+              .map(
+                (day) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  day.date,
+                                  style: Theme.of(context).textTheme.titleMedium,
+                                ),
+                              ),
+                              StatusBadge(
+                                label: day.state == 'working' ? 'يوم عمل' : 'راحة',
+                                tone: day.state == 'working'
+                                    ? SemanticTone.turquoise
+                                    : SemanticTone.info,
+                                compact: true,
+                              ),
+                            ],
+                          ),
+                          if (day.slots.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                'يوم راحة أسبوعية مستقلة عن الإجازات.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            )
+                          else
+                            ...day.slots.map(
+                              (slot) => Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${slot.locationName} (نسخة ${slot.version})',
+                                            style: Theme.of(context).textTheme.titleSmall,
+                                          ),
+                                        ),
+                                        Text(
+                                          ArabicFormatters.timeRange(slot.startAt, slot.endAt),
+                                          style: Theme.of(context).textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => _openB1ShiftDetails(context, slot),
+                                          icon: const Icon(Icons.info_outline_rounded, size: 17),
+                                          label: const Text('التفاصيل'),
+                                        ),
+                                        FilledButton.icon(
+                                          onPressed: () => _openB1SwapDialog(context, slot),
+                                          icon: const Icon(Icons.swap_horiz_rounded, size: 17),
+                                          label: const Text('طلب تبديل'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
+  void _openB1ShiftDetails(BuildContext context, B1Slot slot) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'تفاصيل الوردية — ${slot.locationName}',
+              style: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            Text('التاريخ: ${slot.workDate}'),
+            Text('الوقت: ${ArabicFormatters.timeRange(slot.startAt, slot.endAt)}'),
+            Text('رقم النسخة في PostgreSQL: v${slot.version}'),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _openB1SwapDialog(context, slot);
+                },
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: const Text('طلب تبديل لهذه الوردية'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openB1SwapDialog(BuildContext context, B1Slot mySlot) async {
+    final res = await ref.read(b1LiveProvider.notifier).fetchCandidates(mySlot.assignmentId);
+    if (!context.mounted) return;
+    if (res == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(b1LiveProvider).error ?? 'تعذّر جلب المرشحين.')),
+      );
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('طلب تبديل موجّه — ${mySlot.locationName} (v${mySlot.version})'),
+        content: SizedBox(
+          width: 440,
+          child: res.items.isEmpty
+              ? const Text('لا يوجد زملاء مؤهلون متاحون للتبديل في هذا اليوم.')
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: res.items.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (_, idx) {
+                    final c = res.items[idx];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(c.name),
+                      subtitle: Text(
+                        '${c.slot.locationName} • ${ArabicFormatters.timeRange(c.slot.startAt, c.slot.endAt)} (v${c.slot.version})',
+                      ),
+                      trailing: FilledButton(
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          final err = await ref.read(b1LiveProvider.notifier).createSwap(
+                                source: mySlot,
+                                target: c.slot,
+                              );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  err ?? 'تم إنشاء طلب التبديل وحجز الخانتين في PostgreSQL.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('إرسال'),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
         ],
       ),
     );

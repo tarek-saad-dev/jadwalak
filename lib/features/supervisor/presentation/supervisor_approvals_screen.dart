@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/utils/arabic_formatters.dart';
 import '../../shared/widgets/common_widgets.dart';
@@ -12,6 +13,10 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      return _buildLiveB1Approvals(context, ref);
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final empById = {for (final e in snapshot.employees) e.id: e};
     final locById = {for (final l in snapshot.locations) l.id: l};
@@ -342,6 +347,134 @@ class SupervisorApprovalsScreen extends ConsumerWidget {
                 ),
               );
             }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveB1Approvals(BuildContext context, WidgetRef ref) {
+    final b1 = ref.watch(b1LiveProvider);
+    final pending = b1.swaps.where((s) => s.status == 'pending_supervisor').toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(
+            title: 'صندوق مراجعة المشرف (B1 PostgreSQL)',
+            subtitle: 'GET /v1/swaps?scope=review • الاعتماد يبدّل الخانتين ذريًا ويحدّث جميع الجلسات',
+          ),
+          const SizedBox(height: 12),
+          if (pending.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.task_alt_rounded,
+              title: 'لا توجد طلبات تبديل بانتظار اعتمادك',
+              message: 'ستظهر الطلبات تلقائيًا فور موافقة الزميل عليها.',
+              tone: SemanticTone.success,
+            )
+          else
+            ...pending.map(
+              (sw) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      sw.requesterName,
+                                      style: Theme.of(context).textTheme.titleMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: 6),
+                                    child: Icon(Icons.swap_horiz_rounded, size: 18),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      sw.counterpartName,
+                                      style: Theme.of(context).textTheme.titleMedium,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            StatusBadge(
+                              label: 'v${sw.version} • ${sw.source.workDate}',
+                              tone: SemanticTone.warning,
+                              compact: true,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'الخانة A: ${sw.source.locationName} (${ArabicFormatters.timeRange(sw.source.startAt, sw.source.endAt)})',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        Text(
+                          'الخانة B: ${sw.target.locationName} (${ArabicFormatters.timeRange(sw.target.startAt, sw.target.endAt)})',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () async {
+                                  final err = await ref
+                                      .read(b1LiveProvider.notifier)
+                                      .decideSwap(swap: sw, decision: 'approve');
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          err ?? 'تم اعتماد التبديل وتحديث جدولي الطرفين في PostgreSQL.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: const Text('اعتماد التبديل'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final err = await ref
+                                      .read(b1LiveProvider.notifier)
+                                      .decideSwap(swap: sw, decision: 'reject');
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(err ?? 'تم رفض التبديل وبقي الجدول ثابتًا.'),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                label: const Text('رفض'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

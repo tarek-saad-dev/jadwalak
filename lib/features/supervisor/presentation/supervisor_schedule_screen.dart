@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
@@ -24,6 +25,48 @@ class _SupervisorScheduleScreenState
 
   @override
   Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      final b1 = ref.watch(b1LiveProvider);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SectionHeader(
+              title: 'جدول المجمع في نطاقك — ${b1.rosterDate} (B1)',
+              subtitle: 'GET /v1/roster • تحرير ونشر الفترات وحصص الإجازات والاستيراد في B2–B5',
+            ),
+            const SizedBox(height: 12),
+            if (b1.roster.isEmpty)
+              const StateNoticeCard(
+                icon: Icons.calendar_today_rounded,
+                title: 'لا توجد تكليفات منشورة لهذا اليوم',
+                message: 'تُعرض التكليفات المنشورة في نطاق المشرف فقط.',
+              )
+            else
+              ...b1.roster.map(
+                (r) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      title: Text('${r.slot.locationName} — ${r.employeeName}'),
+                      subtitle: Text(
+                        ArabicFormatters.timeRange(r.slot.startAt, r.slot.endAt),
+                      ),
+                      trailing: StatusBadge(
+                        label: 'v${r.slot.version}',
+                        tone: SemanticTone.turquoise,
+                        compact: true,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
     const tabs = <(int id, IconData icon, String label)>[
       (0, Icons.calendar_view_week_rounded, 'الجدول (15 يومًا)'),

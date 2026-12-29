@@ -23,6 +23,18 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(sessionProvider).isLiveB1) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: StateNoticeCard(
+            icon: Icons.groups_outlined,
+            title: 'غير متاح في هذه النسخة (B1)',
+            message: 'إدارة الفريق والحضور والتقارير مجدولة للدفعات B2 وB4 وB5.',
+          ),
+        ),
+      );
+    }
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
     const tabs = <(int id, IconData icon, String label)>[
       (0, Icons.people_alt_rounded, 'الفريق (29)'),

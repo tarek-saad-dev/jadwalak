@@ -8,7 +8,7 @@ import '../../data/api/jadwalak_api_client.dart';
 import '../../data/mock/mock_jadwalak_repository.dart';
 import '../../data/mock/mock_seed_data.dart';
 
-/// Session & dev-mode state (authentication, active role, offline simulation, theme).
+/// Session & dev-mode state (authentication, active role, offline simulation, theme, B1 live mode).
 class SessionState {
   const SessionState({
     required this.isAuthenticated,
@@ -18,6 +18,7 @@ class SessionState {
     required this.themeMode,
     required this.isLoadingDemo,
     required this.simulateError,
+    this.isLiveB1 = false,
   });
 
   final bool isAuthenticated;
@@ -27,6 +28,7 @@ class SessionState {
   final ThemeMode themeMode;
   final bool isLoadingDemo;
   final bool simulateError;
+  final bool isLiveB1;
 
   SessionState copyWith({
     bool? isAuthenticated,
@@ -36,6 +38,7 @@ class SessionState {
     ThemeMode? themeMode,
     bool? isLoadingDemo,
     bool? simulateError,
+    bool? isLiveB1,
   }) {
     return SessionState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
@@ -45,6 +48,7 @@ class SessionState {
       themeMode: themeMode ?? this.themeMode,
       isLoadingDemo: isLoadingDemo ?? this.isLoadingDemo,
       simulateError: simulateError ?? this.simulateError,
+      isLiveB1: isLiveB1 ?? this.isLiveB1,
     );
   }
 }
@@ -53,13 +57,14 @@ class SessionNotifier extends Notifier<SessionState> {
   @override
   SessionState build() {
     return const SessionState(
-      isAuthenticated: true, // Start directly inside the interactive demo; login screen also reachable!
+      isAuthenticated: true,
       activeEmployeeId: MockSeedData.defaultSupervisorId,
       activeRole: UserRole.supervisor,
       isOffline: false,
       themeMode: ThemeMode.light,
       isLoadingDemo: false,
       simulateError: false,
+      isLiveB1: false,
     );
   }
 
@@ -71,21 +76,33 @@ class SessionNotifier extends Notifier<SessionState> {
     };
     state = state.copyWith(
       isAuthenticated: true,
+      isLiveB1: false,
       activeRole: role,
       activeEmployeeId: empId,
+    );
+  }
+
+  void enterLiveB1Session(UserRole role, String accountId) {
+    state = state.copyWith(
+      isAuthenticated: true,
+      isLiveB1: true,
+      isOffline: false,
+      activeRole: role,
+      activeEmployeeId: accountId,
     );
   }
 
   void switchEmployeeAccount(String employeeId) {
     state = state.copyWith(
       isAuthenticated: true,
+      isLiveB1: false,
       activeRole: UserRole.employee,
       activeEmployeeId: employeeId,
     );
   }
 
   void logout() {
-    state = state.copyWith(isAuthenticated: false);
+    state = state.copyWith(isAuthenticated: false, isLiveB1: false);
   }
 
   void toggleOffline() {

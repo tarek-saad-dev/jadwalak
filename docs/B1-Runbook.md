@@ -1,6 +1,6 @@
 # B1-Runbook.md — دليل تشغيل وإيقاف واختبار دفعة B1 محليًا
 
-**البيئة المحلية:** Windows 11 • Flutter `3.50.4` • .NET SDK `9.0.301` (ASP.NET Core 9 + EF Core 9 + Npgsql 9) • PostgreSQL `19.0` (عبر Scoop)
+**البيئة المحلية:** Windows 11 • Flutter `3.50.4` • **.NET SDK `10.0.405` LTS** (ASP.NET Core 10 + EF Core 10 + Npgsql 10) • PostgreSQL `19.0` (عبر Scoop)
 
 ---
 
@@ -17,8 +17,8 @@
   & "$env:USERPROFILE\scoop\apps\postgresql\current\bin\pg_ctl.exe" -D "$env:USERPROFILE\scoop\apps\postgresql\current\data" stop -m fast
   ```
 - **القواعد المعزولة (المالك: `jadwalak_app`):**
-  - `jadwalak_dev` — قاعدة التطوير الدائمة (لا تُعاد تهيئتها عند بدء الخادم).
-  - `jadwalak_test` — قاعدة الاختبارات المعزولة (تُعاد تهيئتها داخل اختبارات xUnit فقط).
+  - `jadwalak_dev` — قاعدة التطوير الدائمة (محمية بحارس صريح ضد إعادة التهيئة من الاختبارات، ولا تُعاد تهيئتها أبدًا عند بدء الخادم).
+  - `jadwalak_test` — قاعدة الاختبارات المعزولة (تُعاد تهيئتها داخل اختبارات xUnit فقط، مع رفض فوري لأي اتصال لا ينتهي اسمه بـ `_test`).
 
 ---
 
@@ -38,7 +38,7 @@ dotnet run --project src\Jadwalak.Api -- --seed
 
 ---
 
-## 3. تشغيل وإيقاف خادم ASP.NET Core B1 API
+## 3. تشغيل وإيقاف خادم ASP.NET Core B1 API (.NET 10 LTS)
 
 - **التشغيل:**
   ```powershell
@@ -53,14 +53,18 @@ dotnet run --project src\Jadwalak.Api -- --seed
 
 ---
 
-## 4. تشغيل تطبيق Flutter والوصول إلى وضع B1 الحقيقي
+## 4. تشغيل تطبيق Flutter والوصول إلى الشاشات الأصلية المتصلة بـ B1
 
-```powershell
-cd C:\Users\saadf\.gemini\antigravity\scratch\jadwalak
-flutter run -d chrome --web-port=8090
-```
-- **وضع العرض المحلي (Demo Mode):** `http://localhost:8090/#/supervisor/today` (معزول تمامًا بـ `MockJadwalakRepository`).
-- **وضع خادم B1 الحقيقي (PostgreSQL):** `http://localhost:8090/#/b1-live` (متصل مباشرة بـ `http://127.0.0.1:5055/v1` دون أي رجوع صامت للبيانات الوهمية).
+- **تشغيل نسخة الويب المبنية (`build/web`) محليًا أو عبر `flutter run`:**
+  ```powershell
+  cd C:\Users\saadf\.gemini\antigravity\scratch\jadwalak
+  flutter run -d chrome --web-port=8095
+  ```
+- **شاشة الدخول الأصلية (متصلة بـ B1 API على `http://127.0.0.1:5055`):**  
+  `http://127.0.0.1:8095/#/login`
+  - جميع الشاشات الأصلية (`جدولي`، `تفاصيل الوردية`، `طلب تبديل`، `طلباتي`، `الإشعارات`، `لوحة المشرف / اليوم`، `الجدول`، `الموافقات`) متصلة مباشرة بخادم PostgreSQL B1 مع تحديث تلقائي كل 4 ثوانٍ عبر `/v1/me/revision`، دون أي رجوع صامت للبيانات الوهمية.
+  - الشاشات المؤجلة لـ B2–B5 (`الإجازات`، `التعليمات`، `الفريق`، `الإدارة`) تعرض بوضوح رسالة `غير متاح في هذه النسخة (B1)` في وضع الخادم الحي.
+  - **وضع العرض المحلي (Demo Mode):** منفصل تمامًا عبر أزرار `وضع العرض المحلي (Demo Mode)` في شاشة الدخول ويستخدم `MockJadwalakRepository` المعزول فقط.
 - **الحسابات التجريبية لسيناريو الجلسات الثلاث:**
   - أحمد (منقذ): `+201012004500`
   - محمد (منقذ): `+201012006085`
@@ -72,14 +76,14 @@ flutter run -d chrome --web-port=8090
 ## 5. أوامر التحقق والاختبارات الكاملة
 
 ```powershell
-# اختبارات الخادم على PostgreSQL الحقيقي (بما في ذلك التزامن 20 مرة والتراجع وإعادة التشغيل)
+# اختبارات الخادم (.NET 10 LTS) على PostgreSQL الحقيقي (بما في ذلك التزامن 20 مرة والتراجع وإعادة التشغيل)
 cd C:\Users\saadf\.gemini\antigravity\scratch\jadwalak\backend
 dotnet build Jadwalak.sln
 dotnet test Jadwalak.sln
 
-# فحص واختبارات وبناء Flutter Web
+# فحص واختبارات وبناء Flutter Web القياسي (دون --no-tree-shake-icons)
 cd C:\Users\saadf\.gemini\antigravity\scratch\jadwalak
 flutter analyze
 flutter test
-flutter build web --no-tree-shake-icons
+flutter build web
 ```

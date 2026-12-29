@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 
-/// Login & OTP verification screen with Egyptian phone input and quick demo access.
+/// Original Login & OTP verification screen connected directly to B1 ASP.NET Core API
+/// (`/v1/auth/challenges` & `/v1/auth/verify`), with isolated Demo Mode buttons clearly separated.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -14,15 +16,10 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  final _phoneController = TextEditingController(text: '01012004500');
-  final _otpController = TextEditingController(text: '482910');
+  final _phoneController = TextEditingController(text: '+201012004500');
+  final _otpController = TextEditingController();
   bool _otpSent = false;
-  int _otpAttempts = 0;
-  UserRole _selectedRole = UserRole.employee;
   String? _error;
-
-  static const String _demoOtp = '482910';
-  static const int _maxAttempts = 3;
 
   @override
   void dispose() {
@@ -31,42 +28,58 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _sendOtp() {
-    final digits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-    if (digits.length < 11) {
-      setState(() => _error = 'يرجى إدخال رقم هاتف مصري صحيح (11 رقمًا).');
-      return;
+  String _normalizeE164(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('+')) return trimmed;
+    final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('0') && digits.length == 11) {
+      return '+2$digits';
     }
-    setState(() {
-      _error = null;
-      _otpSent = true;
-      _otpAttempts = 0;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تم إرسال رمز التحقق التجريبي: 482910 (صالح لمدة 5 دقائق)'),
-      ),
-    );
+    return '+$digits';
   }
 
-  void _verifyOtp() {
-    if (_otpAttempts >= _maxAttempts) {
-      setState(
-        () => _error = 'تم تجاوز الحد الأقصى للمحاولات (3). أعد إرسال رمز جديد.',
-      );
-      return;
-    }
-    final code = _otpController.text.trim();
-    if (code.length != 6 || code != _demoOtp) {
+  Future<void> _sendOtp() async {
+    final phone = _normalizeE164(_phoneController.text);
+    setState(() => _error = null);
+    final ok = await ref.read(b1LiveProvider.notifier).requestChallenge(phone);
+    if (!mounted) return;
+    if (ok) {
       setState(() {
-        _otpAttempts++;
-        _error =
-            'رمز التحقق غير صحيح (المحاولة $_otpAttempts من $_maxAttempts). الرمز التجريبي: $_demoOtp';
+        _otpSent = true;
+        _otpController.clear();
       });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'تم إرسال رمز التحقق عبر خادم B1 إلى صندوق المطور المعزول (.dev-otp-mailbox.json).',
+          ),
+        ),
+      );
+    } else {
+      setState(() => _error = ref.read(b1LiveProvider).error);
+    }
+  }
+
+  Future<void> _verifyOtp() async {
+    setState(() => _error = null);
+    final session = await ref
+        .read(b1LiveProvider.notifier)
+        .verifyChallenge(_otpController.text.trim());
+    if (!mounted) return;
+    if (session == null) {
+      setState(() => _error = ref.read(b1LiveProvider).error);
       return;
     }
-    ref.read(sessionProvider.notifier).loginAsRole(_selectedRole);
-    _navigateForRole(_selectedRole);
+
+    final role = switch (session.identity.role) {
+      'supervisor' => UserRole.supervisor,
+      'admin' => UserRole.admin,
+      _ => UserRole.employee,
+    };
+    ref
+        .read(sessionProvider.notifier)
+        .enterLiveB1Session(role, session.identity.accountId);
+    _navigateForRole(role);
   }
 
   void _navigateForRole(UserRole role) {
@@ -83,6 +96,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final b1 = ref.watch(b1LiveProvider);
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
@@ -99,7 +114,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(20),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
+                constraints: const BoxConstraints(maxWidth: 460),
                 child: Card(
                   elevation: 8,
                   shape: RoundedRectangleBorder(
@@ -136,7 +151,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     style: Theme.of(context).textTheme.headlineMedium,
                                   ),
                                   Text(
-                                    'نظام تشغيل وجدولة فريق الإنقاذ',
+                                    'نظام تشغيل وجدولة فريق الإنقاذ • خادم B1',
                                     style: Theme.of(context).textTheme.bodySmall,
                                   ),
                                 ],
@@ -144,49 +159,54 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
                         Text(
-                          _otpSent ? 'أدخل رمز التحقق (OTP)' : 'تسجيل الدخول برقم الهاتف',
+                          _otpSent ? 'أدخل رمز التحقق (OTP)' : 'تسجيل الدخول عبر خادم B1 الحقيقي',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
                         Text(
                           _otpSent
-                              ? 'تم إرسال رمز أحادي الاستخدام إلى ${_phoneController.text}'
-                              : 'يُستخدم رقم الهاتف المسجّل في المجمع للتحقق من الجلسة.',
+                              ? 'أدخل الرمز المسلّم لصندوق المطور المعزول للرقم ${_phoneController.text}'
+                              : 'يحدد الخادم دورك وهويتك من الجلسة. لا يتم الرجوع للبيانات الوهمية عند انقطاع الخادم.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
                         if (!_otpSent) ...[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              ActionChip(
+                                label: const Text('أحمد (منقذ)'),
+                                onPressed: () => setState(
+                                  () => _phoneController.text = '+201012004500',
+                                ),
+                              ),
+                              ActionChip(
+                                label: const Text('محمد (منقذ)'),
+                                onPressed: () => setState(
+                                  () => _phoneController.text = '+201012006085',
+                                ),
+                              ),
+                              ActionChip(
+                                label: const Text('تامر (مشرف)'),
+                                onPressed: () => setState(
+                                  () => _phoneController.text = '+201012012425',
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
                           TextField(
                             controller: _phoneController,
                             keyboardType: TextInputType.phone,
                             textDirection: TextDirection.ltr,
                             decoration: const InputDecoration(
-                              labelText: 'رقم الهاتف',
-                              hintText: '01012004500',
+                              labelText: 'رقم الهاتف (E.164)',
+                              hintText: '+201012004500',
                               prefixIcon: Icon(Icons.phone_android_rounded),
                             ),
-                          ),
-                          const SizedBox(height: 14),
-                          SegmentedButton<UserRole>(
-                            segments: const [
-                              ButtonSegment(
-                                value: UserRole.employee,
-                                label: Text('منقذ'),
-                              ),
-                              ButtonSegment(
-                                value: UserRole.supervisor,
-                                label: Text('مشرف'),
-                              ),
-                              ButtonSegment(
-                                value: UserRole.admin,
-                                label: Text('مدير'),
-                              ),
-                            ],
-                            selected: {_selectedRole},
-                            onSelectionChanged: (s) =>
-                                setState(() => _selectedRole = s.first),
                           ),
                         ] else ...[
                           TextField(
@@ -219,18 +239,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                         const SizedBox(height: 18),
                         FilledButton.icon(
-                          onPressed: _otpSent ? _verifyOtp : _sendOtp,
+                          onPressed: b1.loading
+                              ? null
+                              : (_otpSent ? _verifyOtp : _sendOtp),
                           icon: Icon(
                             _otpSent
                                 ? Icons.verified_user_rounded
                                 : Icons.sms_rounded,
                           ),
-                          label: Text(_otpSent ? 'تأكيد والدخول' : 'إرسال رمز التحقق'),
+                          label: Text(
+                            b1.loading
+                                ? 'جاري الاتصال بالخادم...'
+                                : (_otpSent ? 'تأكيد والدخول' : 'إرسال رمز التحقق'),
+                          ),
                         ),
                         if (_otpSent) ...[
                           const SizedBox(height: 8),
                           TextButton(
-                            onPressed: () => setState(() => _otpSent = false),
+                            onPressed: () => setState(() {
+                              _otpSent = false;
+                              _error = null;
+                            }),
                             child: const Text('تغيير رقم الهاتف'),
                           ),
                         ],
@@ -239,7 +268,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           child: Divider(),
                         ),
                         Text(
-                          'دخول تجريبي سريع (وضع العرض)',
+                          'وضع العرض المحلي المستقل (Demo Mode)',
                           style: Theme.of(context).textTheme.labelMedium,
                           textAlign: TextAlign.center,
                         ),
@@ -257,7 +286,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 _navigateForRole(UserRole.employee);
                               },
                               icon: const Icon(Icons.person_rounded, size: 17),
-                              label: const Text('منقذ (أحمد)'),
+                              label: const Text('منقذ (عرض)'),
                             ),
                             OutlinedButton.icon(
                               onPressed: () {
@@ -267,7 +296,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 _navigateForRole(UserRole.supervisor);
                               },
                               icon: const Icon(Icons.shield_rounded, size: 17),
-                              label: const Text('مشرف (تامر)'),
+                              label: const Text('مشرف (عرض)'),
                             ),
                             OutlinedButton.icon(
                               onPressed: () {
@@ -280,12 +309,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 Icons.admin_panel_settings_rounded,
                                 size: 17,
                               ),
-                              label: const Text('مدير (شريف)'),
-                            ),
-                            FilledButton.tonalIcon(
-                              onPressed: () => context.go('/b1-live'),
-                              icon: const Icon(Icons.dns_rounded, size: 17),
-                              label: const Text('وضع خادم B1 الحقيقي (PostgreSQL)'),
+                              label: const Text('مدير (عرض)'),
                             ),
                           ],
                         ),

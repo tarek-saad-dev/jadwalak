@@ -31,6 +31,18 @@ class _SupervisorAnnouncementsScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(sessionProvider).isLiveB1) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: StateNoticeCard(
+            icon: Icons.campaign_outlined,
+            title: 'غير متاح في هذه النسخة (B1)',
+            message: 'إدارة التعليمات مجدولة للتنفيذ في الدفعة B4.',
+          ),
+        ),
+      );
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final now = DateTime.now();
 

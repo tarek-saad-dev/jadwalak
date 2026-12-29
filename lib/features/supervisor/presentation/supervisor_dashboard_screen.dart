@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
@@ -15,6 +16,10 @@ class SupervisorDashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      return _buildLiveB1Dashboard(context, ref);
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final today = ArabicFormatters.dateOnly(DateTime.now());
     final empById = {for (final e in snapshot.employees) e.id: e};
@@ -382,6 +387,109 @@ class SupervisorDashboardScreen extends ConsumerWidget {
               ),
             );
           }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveB1Dashboard(BuildContext context, WidgetRef ref) {
+    final b1 = ref.watch(b1LiveProvider);
+    final pendingCount =
+        b1.swaps.where((s) => s.status == 'pending_supervisor').length;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [AppColors.navyDeep, AppColors.navyMid],
+              ),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'لوحة المشرف — خادم B1 الحقيقي (PostgreSQL)',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'جدول اليوم (${b1.rosterDate}) • تحديث تلقائي عبر /v1/me/revision',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                StatusBadge(
+                  label: pendingCount > 0
+                      ? '$pendingCount تبديل بانتظار الاعتماد'
+                      : 'لا توجد طلبات معلّقة',
+                  tone: pendingCount > 0
+                      ? SemanticTone.warning
+                      : SemanticTone.success,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionHeader(
+            title: 'جدول المجمع في نطاقك (${b1.rosterDate})',
+            subtitle: 'GET /v1/roster — يتحدث تلقائيًا فور اعتماد أي تبديل',
+            trailing: FilledButton.icon(
+              onPressed: () => context.go('/supervisor/approvals'),
+              icon: const Icon(Icons.fact_check_rounded, size: 17),
+              label: Text('الموافقات ($pendingCount)'),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (b1.roster.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.calendar_today_rounded,
+              title: 'لا توجد تكليفات منشورة لهذا التاريخ',
+              message: 'تحقق من تاريخ التشغيل أو حدّث البيانات.',
+            )
+          else
+            ...b1.roster.map(
+              (r) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: AppColors.navyDeep,
+                      foregroundColor: Colors.white,
+                      child: Text(r.employeeName.characters.first),
+                    ),
+                    title: Text('${r.slot.locationName} — ${r.employeeName}'),
+                    subtitle: Text(
+                      ArabicFormatters.timeRange(r.slot.startAt, r.slot.endAt),
+                    ),
+                    trailing: StatusBadge(
+                      label: 'v${r.slot.version}',
+                      tone: SemanticTone.turquoise,
+                      compact: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

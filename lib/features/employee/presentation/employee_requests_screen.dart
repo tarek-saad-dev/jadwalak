@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../core/domain/models.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/utils/arabic_formatters.dart';
 import '../../shared/widgets/common_widgets.dart';
@@ -11,6 +12,10 @@ class EmployeeRequestsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    if (session.isLiveB1) {
+      return _buildLiveB1Requests(context, ref);
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final emp = ref.watch(currentEmployeeProvider);
     final empById = {for (final e in snapshot.employees) e.id: e};
@@ -304,6 +309,176 @@ class EmployeeRequestsScreen extends ConsumerWidget {
                 ),
               );
             }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveB1Requests(BuildContext context, WidgetRef ref) {
+    final b1 = ref.watch(b1LiveProvider);
+    final incoming = b1.swaps
+        .where((s) => s.viewerAs == 'counterpart' && s.status == 'pending_counterpart')
+        .toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (incoming.isNotEmpty) ...[
+            const SectionHeader(
+              title: 'طلبات تبديل واردة بانتظار ردّك (B1)',
+              subtitle: 'قبولك يحيل الطلب لاعتماد المشرف ولا يغيّر الجدول فورًا',
+            ),
+            const SizedBox(height: 10),
+            ...incoming.map(
+              (sw) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'طلب من ${sw.requesterName} (v${sw.version})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            const StatusBadge(
+                              label: 'بانتظار ردّك',
+                              tone: SemanticTone.warning,
+                              icon: Icons.hourglass_top_rounded,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'ستحصل على: ${sw.source.locationName} (${ArabicFormatters.timeRange(sw.source.startAt, sw.source.endAt)})',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        Text(
+                          'بدلًا من ورديتك: ${sw.target.locationName} (${ArabicFormatters.timeRange(sw.target.startAt, sw.target.endAt)})',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () async {
+                                  final err = await ref
+                                      .read(b1LiveProvider.notifier)
+                                      .replySwap(swap: sw, decision: 'accept');
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(err ?? 'تم قبول التبديل وإحالته للمشرف.'),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: const Text('قبول وإحالة للمشرف'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final err = await ref
+                                      .read(b1LiveProvider.notifier)
+                                      .replySwap(swap: sw, decision: 'reject');
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(err ?? 'تم رفض الطلب وتحرير الحجزين.'),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                label: const Text('رفض'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          const SectionHeader(
+            title: 'مسار طلبات التبديل (B1 PostgreSQL)',
+            subtitle: 'GET /v1/swaps?scope=mine • يتحدث تلقائيًا عند قرار الزميل والمشرف',
+          ),
+          const SizedBox(height: 10),
+          if (b1.swaps.isEmpty)
+            const StateNoticeCard(
+              icon: Icons.swap_horiz_rounded,
+              title: 'لا توجد طلبات تبديل',
+              message: 'ابدأ طلب تبديل من أي وردية منشورة في «جدولي».',
+            )
+          else
+            ...b1.swaps.map(
+              (sw) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${sw.requesterName} — ${sw.counterpartName} (v${sw.version})',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            StatusBadge(
+                              label: sw.status,
+                              tone: sw.status == 'approved'
+                                  ? SemanticTone.success
+                                  : sw.status.startsWith('pending')
+                                      ? SemanticTone.warning
+                                      : SemanticTone.danger,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${sw.source.locationName} (${sw.source.workDate}) ↔ ${sw.target.locationName}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        if (sw.viewerAs == 'requester' && sw.status.startsWith('pending')) ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final err = await ref.read(b1LiveProvider.notifier).cancelSwap(sw);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(err ?? 'تم سحب الطلب وتحرير الحجزين.')),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.cancel_outlined, size: 17),
+                            label: const Text('سحب طلب التبديل'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

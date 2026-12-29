@@ -40,6 +40,18 @@ class _EmployeeLeavesScreenState extends ConsumerState<EmployeeLeavesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(sessionProvider).isLiveB1) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: StateNoticeCard(
+            icon: Icons.lock_clock_rounded,
+            title: 'غير متاح في هذه النسخة (B1)',
+            message: 'وحدة الإجازات والحصص مجدولة للتنفيذ في الدفعة B3.',
+          ),
+        ),
+      );
+    }
     final snapshot = ref.watch(jadwalakProvider);
     final emp = ref.watch(currentEmployeeProvider);
     final now = DateTime.now();
