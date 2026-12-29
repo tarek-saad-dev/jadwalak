@@ -170,21 +170,21 @@ public static class B1Seeder
         var s21 = CoverageEngine.CairoLocalToUtc(scenarioWorkDate, new TimeOnly(21, 0));
 
         db.CoverageWindows.AddRange(
-            new CoverageWindow { Id = Guid.NewGuid(), FacilityId = FacilityId, LocationId = LocMainId, StartAt = s9, EndAt = s15, RequiredCount = 1, IsOpen = true },
-            new CoverageWindow { Id = Guid.NewGuid(), FacilityId = FacilityId, LocationId = LocOlympicId, StartAt = s15, EndAt = s21, RequiredCount = 1, IsOpen = true }
+            new CoverageWindow { Id = Guid.NewGuid(), FacilityId = FacilityId, LocationId = LocMainId, PeriodId = PeriodId, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, RequiredCount = 1, IsOpen = true },
+            new CoverageWindow { Id = Guid.NewGuid(), FacilityId = FacilityId, LocationId = LocOlympicId, PeriodId = PeriodId, WorkDate = scenarioWorkDate, StartAt = s15, EndAt = s21, RequiredCount = 1, IsOpen = true }
         );
 
         // Slot A (Main 09-15, Ahmed, version 4) & Slot B (Olympic 15-21, Mohamed, version 7)
         db.Assignments.AddRange(
-            new Assignment { Id = SlotAId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 4, Origin = "seed" },
-            new Assignment { Id = SlotBId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl39.Id, WorkDate = scenarioWorkDate, StartAt = s15, EndAt = s21, IsCustom = false, Version = 7, Origin = "seed" },
+            new Assignment { Id = SlotAId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 4, Origin = "seed", LocationNameSnapshot = "الرئيسي" },
+            new Assignment { Id = SlotBId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl39.Id, WorkDate = scenarioWorkDate, StartAt = s15, EndAt = s21, IsCustom = false, Version = 7, Origin = "seed", LocationNameSnapshot = "الأوليمبي" },
             // Karim has 09-15 AND 15-21 (for Rule 16: swapping 09-15 with Youssef's 13-19 creates overlap with 15-21!)
-            new Assignment { Id = SlotKarim1Id, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 1, Origin = "seed" },
-            new Assignment { Id = SlotKarim2Id, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl39.Id, WorkDate = scenarioWorkDate, StartAt = s15, EndAt = s21, IsCustom = false, Version = 1, Origin = "seed" },
+            new Assignment { Id = SlotKarim1Id, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 1, Origin = "seed", LocationNameSnapshot = "الرئيسي" },
+            new Assignment { Id = SlotKarim2Id, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocMainId, TemplateId = tpl39.Id, WorkDate = scenarioWorkDate, StartAt = s15, EndAt = s21, IsCustom = false, Version = 1, Origin = "seed", LocationNameSnapshot = "الرئيسي" },
             // Ziad (unavailable for swaps) on Olympic 09-15
-            new Assignment { Id = SlotZiadId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 1, Origin = "seed" },
+            new Assignment { Id = SlotZiadId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl93.Id, WorkDate = scenarioWorkDate, StartAt = s9, EndAt = s15, IsCustom = false, Version = 1, Origin = "seed", LocationNameSnapshot = "الأوليمبي" },
             // Youssef on Olympic 13-19 (for Rule 16 overlap test with Karim!)
-            new Assignment { Id = SlotYoussefId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl17.Id, WorkDate = scenarioWorkDate, StartAt = s13, EndAt = s19, IsCustom = false, Version = 1, Origin = "seed" }
+            new Assignment { Id = SlotYoussefId, FacilityId = FacilityId, PeriodId = PeriodId, LocationId = LocOlympicId, TemplateId = tpl17.Id, WorkDate = scenarioWorkDate, StartAt = s13, EndAt = s19, IsCustom = false, Version = 1, Origin = "seed", LocationNameSnapshot = "الأوليمبي" }
         );
         await db.SaveChangesAsync(ct);
 

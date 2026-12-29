@@ -27,45 +27,7 @@ class _SupervisorScheduleScreenState
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     if (session.isLiveB1) {
-      final b1 = ref.watch(b1LiveProvider);
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SectionHeader(
-              title: 'جدول المجمع في نطاقك — ${b1.rosterDate} (B1)',
-              subtitle: 'GET /v1/roster • تحرير ونشر الفترات وحصص الإجازات والاستيراد في B2–B5',
-            ),
-            const SizedBox(height: 12),
-            if (b1.roster.isEmpty)
-              const StateNoticeCard(
-                icon: Icons.calendar_today_rounded,
-                title: 'لا توجد تكليفات منشورة لهذا اليوم',
-                message: 'تُعرض التكليفات المنشورة في نطاق المشرف فقط.',
-              )
-            else
-              ...b1.roster.map(
-                (r) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Card(
-                    child: ListTile(
-                      title: Text('${r.slot.locationName} — ${r.employeeName}'),
-                      subtitle: Text(
-                        ArabicFormatters.timeRange(r.slot.startAt, r.slot.endAt),
-                      ),
-                      trailing: StatusBadge(
-                        label: 'v${r.slot.version}',
-                        tone: SemanticTone.turquoise,
-                        compact: true,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
+      return _buildLiveB2ScheduleEditor(context);
     }
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
     const tabs = <(int id, IconData icon, String label)>[
@@ -703,6 +665,600 @@ class _SupervisorScheduleScreenState
             );
           }),
         ],
+      ),
+    );
+  }
+
+  Widget _buildLiveB2ScheduleEditor(BuildContext context) {
+    final b1 = ref.watch(b1LiveProvider);
+    final detail = b1.selectedPeriodDetail;
+    final period = detail?['period'] as Map<String, dynamic>?;
+    final coverage = detail?['coverage'] as Map<String, dynamic>?;
+    final assignments = (detail?['assignments'] as List? ?? []).cast<Map<String, dynamic>>();
+    final windows = (detail?['coverageWindows'] as List? ?? []).cast<Map<String, dynamic>>();
+    final canPublishScope = detail?['canPublishScope'] == true;
+    final totalDeficit = (coverage?['totalDeficitPersonMinutes'] as num?)?.toInt() ?? 0;
+    final hasMissingConfig = coverage?['hasMissingConfig'] == true;
+
+    final startDate = period != null ? DateTime.parse(period['startDate'] as String) : DateTime.now();
+    final endDate = period != null ? DateTime.parse(period['endDate'] as String) : startDate;
+    final dayCount = (endDate.difference(startDate).inDays + 1).clamp(1, 31);
+    final safeDayIdx = _selectedDayIndex.clamp(0, dayCount - 1);
+    final selectedDate = startDate.add(Duration(days: safeDayIdx));
+    final selectedDateKey = ArabicFormatters.dateKey(selectedDate);
+
+    final dayAssignments = assignments.where((a) => a['workDate'] == selectedDateKey).toList();
+    final dayWindows = windows.where((w) => w['workDate'] == selectedDateKey).toList();
+    final periodStatus = period?['status'] as String? ?? 'draft';
+    final isLocked = periodStatus == 'locked';
+
+    return Column(
+      children: [
+        if (b1.isOffline)
+          Container(
+            width: double.infinity,
+            color: AppColors.danger.withValues(alpha: 0.14),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: const Row(
+              children: [
+                Icon(Icons.wifi_off_rounded, color: AppColors.danger, size: 18),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'انقطع الاتصال بالخادم — التعديلات موقوفة مؤقتًا حتى عودة الاتصال.',
+                    style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 0, icon: Icon(Icons.calendar_view_week_rounded, size: 17), label: Text('محرر الجدول (B2)')),
+              ButtonSegment(value: 1, icon: Icon(Icons.chair_alt_rounded, size: 17), label: Text('حصص الإجازات (B3)')),
+              ButtonSegment(value: 2, icon: Icon(Icons.table_view_rounded, size: 17), label: Text('استيراد Excel (B5)')),
+            ],
+            selected: {_subTab},
+            onSelectionChanged: (s) => setState(() => _subTab = s.first),
+          ),
+        ),
+        Expanded(
+          child: _subTab != 0
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: StateNoticeCard(
+                      icon: Icons.schedule_rounded,
+                      title: 'غير متاح في هذه النسخة (B2)',
+                      message: 'حصص الإجازات مجدولة في B3 واستيراد Excel في B5.',
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (b1.periods.isEmpty)
+                        const StateNoticeCard(
+                          icon: Icons.calendar_today_rounded,
+                          title: 'لا توجد فترات تشغيل',
+                          message: 'يمكن للمدير إنشاء فترة جديدة من لوحة الإدارة.',
+                        )
+                      else ...[
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 300,
+                              child: DropdownButtonFormField<String>(
+                                initialValue: b1.selectedPeriodId,
+                                decoration: const InputDecoration(labelText: 'فترة التشغيل', isDense: true),
+                                items: b1.periods
+                                    .map((p) => DropdownMenuItem(
+                                          value: p['id'] as String,
+                                          child: Text('${p['name']} (${p['status']} • v${p['version']})'),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _selectedDayIndex = 0);
+                                    ref.read(b1LiveProvider.notifier).selectPeriod(v);
+                                  }
+                                },
+                              ),
+                            ),
+                            if (period != null) ...[
+                              StatusBadge(
+                                label: switch (periodStatus) {
+                                  'published' => 'منشورة • v${period['version']}',
+                                  'locked' => 'مقفلة (أرشيف) • v${period['version']}',
+                                  _ => 'مسودة • v${period['version']}',
+                                },
+                                tone: switch (periodStatus) {
+                                  'published' => SemanticTone.success,
+                                  'locked' => SemanticTone.neutral,
+                                  _ => SemanticTone.warning,
+                                },
+                              ),
+                              StatusBadge(
+                                label: totalDeficit == 0
+                                    ? 'صفر عجز مخطط'
+                                    : '$totalDeficit دقيقة عجز لمنقذ',
+                                tone: totalDeficit == 0 ? SemanticTone.turquoise : SemanticTone.danger,
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        if (!canPublishScope && periodStatus == 'draft')
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              'ملاحظة النطاق: لا تملك صلاحية جميع النقاط النشطة؛ يمكنك تحرير نقاطك فقط بينما يتطلب النشر الكامل صلاحية كل النقاط.',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        if (hasMissingConfig)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              'إعدادات الاحتياج ناقصة في بعض الأيام/النقاط (يجب تحديد نافذة مفتوحة أو إغلاق صريح قبل النشر).',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (!isLocked) ...[
+                              FilledButton.icon(
+                                onPressed: b1.isOffline || period == null
+                                    ? null
+                                    : () => _showAddShiftB2Dialog(context, b1, period, selectedDateKey),
+                                icon: const Icon(Icons.add_rounded, size: 18),
+                                label: const Text('إضافة وردية (معاينة + حفظ)'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: b1.isOffline || period == null
+                                    ? null
+                                    : () => _showAddWindowB2Dialog(context, b1, period, selectedDateKey),
+                                icon: const Icon(Icons.tune_rounded, size: 18),
+                                label: const Text('إعداد نافذة احتياج'),
+                              ),
+                            ],
+                            if (periodStatus == 'draft')
+                              FilledButton.tonalIcon(
+                                onPressed: b1.isOffline || period == null
+                                    ? null
+                                    : () async {
+                                        final err = await ref
+                                            .read(b1LiveProvider.notifier)
+                                            .publishSelectedPeriod();
+                                        if (!context.mounted) return;
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(err ?? 'تم نشر الفترة بنجاح وإبلاغ المنقذين!'),
+                                            backgroundColor: err != null ? AppColors.danger : AppColors.success,
+                                          ),
+                                        );
+                                      },
+                                icon: const Icon(Icons.publish_rounded, size: 18),
+                                label: const Text('نشر الفترة'),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        SizedBox(
+                          height: 44,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: dayCount,
+                            separatorBuilder: (_, _) => const SizedBox(width: 6),
+                            itemBuilder: (_, idx) {
+                              final d = startDate.add(Duration(days: idx));
+                              final key = ArabicFormatters.dateKey(d);
+                              return ChoiceChip(
+                                label: Text(key),
+                                selected: safeDayIdx == idx,
+                                onSelected: (_) => setState(() => _selectedDayIndex = idx),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        SectionHeader(
+                          title: 'نوافذ الاحتياج ليوم $selectedDateKey (${dayWindows.length})',
+                          subtitle: 'النافذة المغلقة صراحةً لا تخلق عجزًا',
+                        ),
+                        const SizedBox(height: 8),
+                        if (dayWindows.isEmpty)
+                          const Text('لا توجد نوافذ احتياج مهيأة لهذا اليوم.', style: TextStyle(fontSize: 13))
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: dayWindows.map((w) {
+                              final isOpen = w['isOpen'] == true;
+                              return Chip(
+                                avatar: Icon(isOpen ? Icons.check_circle_outline : Icons.block_rounded, size: 16),
+                                label: Text(
+                                  '${w['locationName']}: ${isOpen ? 'مطلوب ${w['requiredCount']}' : 'مغلق صراحةً'}',
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        const SizedBox(height: 14),
+                        SectionHeader(
+                          title: 'تكليفات يوم $selectedDateKey (${dayAssignments.length})',
+                          subtitle: 'اليوم ← النقطة ← الوردية',
+                        ),
+                        const SizedBox(height: 8),
+                        if (dayAssignments.isEmpty)
+                          const StateNoticeCard(
+                            icon: Icons.event_busy_rounded,
+                            title: 'لا توجد ورديات مسجلة لهذا اليوم',
+                            message: 'استخدم «إضافة وردية» لتعيين منقذ مؤهل ومعاينة التغطية قبل الحفظ.',
+                          )
+                        else
+                          ...dayAssignments.map((a) {
+                            final start = DateTime.parse(a['startAt'] as String).toLocal();
+                            final end = DateTime.parse(a['endAt'] as String).toLocal();
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Card(
+                                child: ListTile(
+                                  title: Text('${a['locationName']} — ${a['employeeName']}'),
+                                  subtitle: Text(ArabicFormatters.timeRange(start, end)),
+                                  trailing: StatusBadge(
+                                    label: 'v${a['version']}',
+                                    tone: SemanticTone.turquoise,
+                                    compact: true,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showAddWindowB2Dialog(
+    BuildContext context,
+    B1LiveState b1,
+    Map<String, dynamic> period,
+    String workDate,
+  ) async {
+    String? locId = b1.locations.isNotEmpty ? b1.locations.first['id'] as String : null;
+    final reqCtrl = TextEditingController(text: '2');
+    bool isOpen = true;
+    int startHour = 9;
+    int endHour = 15;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('إعداد نافذة احتياج — $workDate'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: locId,
+                  decoration: const InputDecoration(labelText: 'النقطة'),
+                  items: b1.locations
+                      .map((l) => DropdownMenuItem(value: l['id'] as String, child: Text(l['name'] as String)))
+                      .toList(),
+                  onChanged: (v) => setLocal(() => locId = v),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('النقطة مفتوحة في هذه النافذة'),
+                  value: isOpen,
+                  onChanged: (v) => setLocal(() => isOpen = v),
+                ),
+                if (isOpen)
+                  TextField(
+                    controller: reqCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'العدد المطلوب'),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            FilledButton(
+              onPressed: () async {
+                if (locId == null) return;
+                final startIso = '${workDate}T${startHour.toString().padLeft(2, '0')}:00:00+02:00';
+                final endIso = '${workDate}T${endHour.toString().padLeft(2, '0')}:00:00+02:00';
+                final res = await ref.read(b1LiveProvider.notifier).runPeriodChanges(
+                      periodId: period['id'] as String,
+                      expectedVersion: (period['version'] as num).toInt(),
+                      previewOnly: false,
+                      reason: period['status'] == 'published' ? 'تحديث نافذة احتياج' : null,
+                      changes: [
+                        {
+                          'op': 'upsertCoverageWindow',
+                          'locationId': locId,
+                          'workDate': workDate,
+                          'startAt': startIso,
+                          'endAt': endIso,
+                          'requiredCount': isOpen ? (int.tryParse(reqCtrl.text) ?? 1) : 0,
+                          'isOpen': isOpen,
+                        },
+                      ],
+                    );
+                if (!ctx.mounted) return;
+                if (res.error != null) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(res.error!)));
+                } else {
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تم حفظ نافذة الاحتياج في PostgreSQL.')),
+                  );
+                }
+              },
+              child: const Text('حفظ النافذة'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAddShiftB2Dialog(
+    BuildContext context,
+    B1LiveState b1,
+    Map<String, dynamic> period,
+    String workDate,
+  ) async {
+    String? locId = b1.locations.isNotEmpty ? b1.locations.first['id'] as String : null;
+    int startHour = 9;
+    int endHour = 15;
+    String? selectedEmpId;
+    final reasonCtrl = TextEditingController();
+    Map<String, dynamic>? preview;
+    List<Map<String, dynamic>> candidates = [];
+    bool loadingCandidates = false;
+
+    Future<void> loadCandidates(void Function(void Function()) setLocal) async {
+      if (locId == null) return;
+      setLocal(() => loadingCandidates = true);
+      final sAt = DateTime.parse('${workDate}T${startHour.toString().padLeft(2, '0')}:00:00+02:00');
+      final eAt = DateTime.parse('${workDate}T${endHour.toString().padLeft(2, '0')}:00:00+02:00');
+      final list = await ref.read(b1LiveProvider.notifier).fetchPeriodCandidates(
+            periodId: period['id'] as String,
+            locationId: locId!,
+            startAt: sAt,
+            endAt: eAt,
+          );
+      setLocal(() {
+        candidates = list;
+        loadingCandidates = false;
+        final firstEligible = list.where((c) => c['eligible'] == true).firstOrNull;
+        selectedEmpId = firstEligible?['employeeId'] as String?;
+      });
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          if (candidates.isEmpty && !loadingCandidates && locId != null) {
+            Future.microtask(() => loadCandidates(setLocal));
+          }
+          return AlertDialog(
+            title: Text('إضافة وردية — $workDate'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      initialValue: locId,
+                      decoration: const InputDecoration(labelText: 'النقطة'),
+                      items: b1.locations
+                          .map((l) => DropdownMenuItem(value: l['id'] as String, child: Text(l['name'] as String)))
+                          .toList(),
+                      onChanged: (v) {
+                        setLocal(() {
+                          locId = v;
+                          preview = null;
+                        });
+                        loadCandidates(setLocal);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: startHour,
+                            decoration: const InputDecoration(labelText: 'البداية'),
+                            items: [9, 10, 13, 15, 18]
+                                .map((h) => DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setLocal(() {
+                                startHour = v;
+                                preview = null;
+                              });
+                              loadCandidates(setLocal);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: endHour,
+                            decoration: const InputDecoration(labelText: 'النهاية'),
+                            items: [10, 15, 19, 21]
+                                .map((h) => DropdownMenuItem(value: h, child: Text('${h.toString().padLeft(2, '0')}:00')))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setLocal(() {
+                                endHour = v;
+                                preview = null;
+                              });
+                              loadCandidates(setLocal);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Text('المرشحون (المؤهلون أولًا):', style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    if (loadingCandidates)
+                      const LinearProgressIndicator()
+                    else
+                      ...candidates.take(8).map((c) {
+                        final eligible = c['eligible'] == true;
+                        final empId = c['employeeId'] as String;
+                        final selected = selectedEmpId == empId;
+                        return ListTile(
+                          dense: true,
+                          enabled: eligible,
+                          selected: selected,
+                          leading: Icon(
+                            selected
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_off_rounded,
+                            color: eligible
+                                ? (selected ? AppColors.turquoise : null)
+                                : AppColors.danger,
+                          ),
+                          onTap: eligible ? () => setLocal(() => selectedEmpId = empId) : null,
+                          title: Text('${c['displayName']} (${c['code']})'),
+                          subtitle: eligible
+                              ? const Text('مؤهل ومتاح', style: TextStyle(color: AppColors.success, fontSize: 12))
+                              : Text(c['ineligibleReasonAr'] as String? ?? 'غير مؤهل', style: const TextStyle(color: AppColors.danger, fontSize: 12)),
+                        );
+                      }),
+                    if (period['status'] == 'published') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: reasonCtrl,
+                        decoration: const InputDecoration(labelText: 'سبب تعديل الجدول المنشور (إلزامي)'),
+                      ),
+                    ],
+                    if (preview != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.turquoise.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'نتيجة المعاينة (بلا حفظ): العجز قبل ${(preview!['coverageBefore'] as Map)['totalDeficitPersonMinutes']} ← بعد ${(preview!['coverageAfter'] as Map)['totalDeficitPersonMinutes']} دقيقة عجز لمنقذ • صالح للنشر: ${preview!['canPublish'] == true ? 'نعم' : 'لا'}',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+              OutlinedButton(
+                onPressed: selectedEmpId == null || locId == null
+                    ? null
+                    : () async {
+                        final startIso = '${workDate}T${startHour.toString().padLeft(2, '0')}:00:00+02:00';
+                        final endIso = '${workDate}T${endHour.toString().padLeft(2, '0')}:00:00+02:00';
+                        final res = await ref.read(b1LiveProvider.notifier).runPeriodChanges(
+                              periodId: period['id'] as String,
+                              expectedVersion: (period['version'] as num).toInt(),
+                              previewOnly: true,
+                              reason: reasonCtrl.text.trim().isEmpty ? null : reasonCtrl.text.trim(),
+                              changes: [
+                                {
+                                  'op': 'addAssignment',
+                                  'locationId': locId,
+                                  'employeeId': selectedEmpId,
+                                  'startAt': startIso,
+                                  'endAt': endIso,
+                                },
+                              ],
+                            );
+                        if (!ctx.mounted) return;
+                        if (res.error != null) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(res.error!)));
+                        } else {
+                          setLocal(() => preview = res.result);
+                        }
+                      },
+                child: const Text('معاينة الأثر'),
+              ),
+              FilledButton(
+                onPressed: selectedEmpId == null || locId == null
+                    ? null
+                    : () async {
+                        final startIso = '${workDate}T${startHour.toString().padLeft(2, '0')}:00:00+02:00';
+                        final endIso = '${workDate}T${endHour.toString().padLeft(2, '0')}:00:00+02:00';
+                        final res = await ref.read(b1LiveProvider.notifier).runPeriodChanges(
+                              periodId: period['id'] as String,
+                              expectedVersion: (period['version'] as num).toInt(),
+                              previewOnly: false,
+                              reason: reasonCtrl.text.trim().isEmpty ? null : reasonCtrl.text.trim(),
+                              changes: [
+                                {
+                                  'op': 'addAssignment',
+                                  'locationId': locId,
+                                  'employeeId': selectedEmpId,
+                                  'startAt': startIso,
+                                  'endAt': endIso,
+                                },
+                              ],
+                            );
+                        if (!ctx.mounted) return;
+                        if (res.error != null) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(res.error!)));
+                        } else {
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('تم حفظ الوردية في PostgreSQL.')),
+                          );
+                        }
+                      },
+                child: const Text('حفظ الوردية'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

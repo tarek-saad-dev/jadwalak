@@ -60,6 +60,7 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.FacilityId).HasColumnName("facility_id");
             e.Property(x => x.Name).HasColumnName("name");
             e.Property(x => x.SortOrder).HasColumnName("sort_order");
+            e.Property(x => x.DefaultRequiredPerShift).HasColumnName("default_required_per_shift");
             e.Property(x => x.IsActive).HasColumnName("is_active");
         });
 
@@ -145,6 +146,7 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.EndHour).HasColumnName("end_hour");
             e.Property(x => x.EndMinute).HasColumnName("end_minute");
             e.Property(x => x.EndDayOffset).HasColumnName("end_day_offset");
+            e.Property(x => x.IsActive).HasColumnName("is_active");
         });
 
         b.Entity<SchedulePeriod>(e =>
@@ -158,6 +160,11 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.EndDate).HasColumnName("end_date");
             e.Property(x => x.Status).HasColumnName("status");
             e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.PolicyVersionId).HasColumnName("policy_version_id");
+            e.Property(x => x.PublishedAt).HasColumnName("published_at");
+            e.Property(x => x.LockedAt).HasColumnName("locked_at");
+            e.Property(x => x.LockedByAccountId).HasColumnName("locked_by_account_id");
+            e.Property(x => x.SnapshotJson).HasColumnName("snapshot_json");
         });
 
         b.Entity<CoverageWindow>(e =>
@@ -167,6 +174,8 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.FacilityId).HasColumnName("facility_id");
             e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
             e.Property(x => x.StartAt).HasColumnName("start_at");
             e.Property(x => x.EndAt).HasColumnName("end_at");
             e.Property(x => x.RequiredCount).HasColumnName("required_count");
@@ -188,6 +197,8 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.IsCustom).HasColumnName("is_custom");
             e.Property(x => x.Version).HasColumnName("version");
             e.Property(x => x.Origin).HasColumnName("origin");
+            e.Property(x => x.LocationNameSnapshot).HasColumnName("location_name_snapshot");
+            e.Property(x => x.CancelledAt).HasColumnName("cancelled_at");
         });
 
         b.Entity<EmployeeInterval>(e =>
@@ -289,6 +300,9 @@ public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> option
             e.Property(x => x.RecipientAccountId).HasColumnName("recipient_account_id");
             e.Property(x => x.Kind).HasColumnName("kind");
             e.Property(x => x.SwapId).HasColumnName("swap_id");
+            e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.TitleAr).HasColumnName("title_ar");
+            e.Property(x => x.BodyAr).HasColumnName("body_ar");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.ReadAt).HasColumnName("read_at");
         });

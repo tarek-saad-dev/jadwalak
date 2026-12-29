@@ -45,6 +45,13 @@ public static class CoverageEngine
                 "INVALID_LOCAL_TIME",
                 "التوقيت المحلي غير موجود بسبب الانتقال للتوقيت الصيفي.");
         }
+        if (tz.IsAmbiguousTime(local))
+        {
+            throw new ApiProblemException(
+                422,
+                "AMBIGUOUS_LOCAL_TIME",
+                "التوقيت المحلي ملتبس بسبب انتهاء التوقيت الصيفي؛ يرجى إرسال التوقيت مع إزاحة المنطقة الزمنية صراحةً.");
+        }
         var offset = tz.GetUtcOffset(local);
         return new DateTimeOffset(local, offset).ToUniversalTime();
     }
@@ -123,5 +130,107 @@ public static class CoverageEngine
 
         var total = segments.Sum(s => s.DeficitPersonMinutes);
         return (segments, total);
+    }
+
+    /// <summary>
+    /// Returns the Saturday on or before the given Cairo date (week starts Saturday per د١).
+    /// </summary>
+    public static DateOnly SaturdayWeekStart(DateOnly date)
+    {
+        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Saturday + 7) % 7;
+        return date.AddDays(-diff);
+    }
+
+    public static DateOnly UtcToCairoDate(DateTimeOffset utc)
+    {
+        var local = TimeZoneInfo.ConvertTime(utc, CairoTimeZone);
+        return DateOnly.FromDateTime(local.DateTime);
+    }
+
+    /// <summary>
+    /// Evaluates weekly rest rules across period boundaries (Scenario 06).
+    /// Saturday–Friday weeks: if all 7 days are covered by existing periods, 0 or >1 rest days
+    /// produces a reviewable warning; if fewer than 7 days are covered, marks week as incomplete_week.
+    /// </summary>
+    public static IReadOnlyList<RestWarningDto> ComputeWeeklyRestWarnings(
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        IReadOnlyList<(DateOnly StartDate, DateOnly EndDate)> allPeriodRanges,
+        IReadOnlyList<(Guid Id, string DisplayName)> activeEmployees,
+        IReadOnlyList<(Guid EmployeeId, string Kind, DateTimeOffset StartAt, DateTimeOffset EndAt)> activeIntervals)
+    {
+        var warnings = new List<RestWarningDto>();
+        var firstSat = SaturdayWeekStart(periodStart);
+        var lastSat = SaturdayWeekStart(periodEnd);
+
+        for (var weekSat = firstSat; weekSat <= lastSat; weekSat = weekSat.AddDays(7))
+        {
+            var weekEnd = weekSat.AddDays(6);
+
+            // Check if all 7 days of [weekSat..weekEnd] are covered by any period in the facility
+            var coveredDays = 0;
+            for (var d = weekSat; d <= weekEnd; d = d.AddDays(1))
+            {
+                if (allPeriodRanges.Any(r => d >= r.StartDate && d <= r.EndDate))
+                    coveredDays++;
+            }
+
+            if (coveredDays < 7)
+            {
+                foreach (var emp in activeEmployees)
+                {
+                    warnings.Add(new RestWarningDto(
+                        emp.Id,
+                        emp.DisplayName,
+                        weekSat.ToString("yyyy-MM-dd"),
+                        weekEnd.ToString("yyyy-MM-dd"),
+                        "incomplete_week",
+                        0,
+                        $"الأسبوع غير مكتمل ({weekSat:yyyy-MM-dd} – {weekEnd:yyyy-MM-dd}) للموظف {emp.DisplayName}."));
+                }
+                continue;
+            }
+
+            var (weekStartUtc, _) = CairoDayBoundsUtc(weekSat);
+            var (_, weekEndUtc) = CairoDayBoundsUtc(weekEnd);
+
+            foreach (var emp in activeEmployees)
+            {
+                var restDays = new HashSet<DateOnly>();
+                foreach (var iv in activeIntervals)
+                {
+                    if (iv.EmployeeId != emp.Id || iv.Kind != "rest") continue;
+                    if (!IntervalsOverlap(iv.StartAt, iv.EndAt, weekStartUtc, weekEndUtc)) continue;
+                    var rd = UtcToCairoDate(iv.StartAt);
+                    if (rd >= weekSat && rd <= weekEnd)
+                        restDays.Add(rd);
+                }
+
+                if (restDays.Count == 0)
+                {
+                    warnings.Add(new RestWarningDto(
+                        emp.Id,
+                        emp.DisplayName,
+                        weekSat.ToString("yyyy-MM-dd"),
+                        weekEnd.ToString("yyyy-MM-dd"),
+                        "no_rest",
+                        0,
+                        $"لا توجد راحة أسبوعية للموظف {emp.DisplayName} في الأسبوع ({weekSat:yyyy-MM-dd} – {weekEnd:yyyy-MM-dd})."));
+                }
+                else if (restDays.Count > 1)
+                {
+                    warnings.Add(new RestWarningDto(
+                        emp.Id,
+                        emp.DisplayName,
+                        weekSat.ToString("yyyy-MM-dd"),
+                        weekEnd.ToString("yyyy-MM-dd"),
+                        "multiple_rest",
+                        restDays.Count,
+                        $"أكثر من راحة أسبوعية ({restDays.Count}) للموظف {emp.DisplayName} في الأسبوع ({weekSat:yyyy-MM-dd} – {weekEnd:yyyy-MM-dd})."));
+                }
+            }
+        }
+
+        return warnings;
     }
 }

@@ -1,0 +1,248 @@
+openapi: 3.0.3
+info:
+  title: Jadwalak | B1 + B2
+  version: 2.0.0
+  description: >
+    Extends Jadwalak B1 (/v1) with B2 team, permissions, locations, shift templates,
+    flexible periods, batch schedule editing (preview + apply), coverage computation,
+    publishing, published editing, and locking. All 16 B1 operations remain unchanged.
+servers:
+  - url: /v1
+security:
+  - session: []
+paths:
+  # --- B1 Operations (16 — preserved verbatim) ---
+  /auth/challenges:
+    post:
+      operationId: challenge
+      security: []
+      responses: { '200': { description: Challenge } }
+  /auth/verify:
+    post:
+      operationId: verify
+      security: []
+      responses: { '200': { description: Session } }
+  /auth/logout:
+    post:
+      operationId: logout
+      responses: { '204': { description: Done } }
+  /me:
+    get:
+      operationId: me
+      responses: { '200': { description: Identity } }
+  /me/schedule:
+    get:
+      operationId: mySchedule
+      responses: { '200': { description: Schedule } }
+  /me/revision:
+    get:
+      operationId: revision
+      responses: { '200': { description: Revision } }
+  /assignments/{id}/swap-candidates:
+    get:
+      operationId: candidates
+      responses: { '200': { description: Candidates } }
+  /swaps:
+    post:
+      operationId: requestSwap
+      responses: { '200': { description: Swap } }
+    get:
+      operationId: listSwaps
+      responses: { '200': { description: Swaps } }
+  /swaps/{id}:
+    get:
+      operationId: getSwap
+      responses: { '200': { description: Swap } }
+  /swaps/{id}/reply:
+    post:
+      operationId: replySwap
+      responses: { '200': { description: Swap } }
+  /swaps/{id}/decision:
+    post:
+      operationId: decideSwap
+      responses: { '200': { description: Swap } }
+  /swaps/{id}/cancel:
+    post:
+      operationId: cancelSwap
+      responses: { '200': { description: Swap } }
+  /notifications:
+    get:
+      operationId: alerts
+      responses: { '200': { description: Alerts } }
+  /notifications/{id}/read:
+    post:
+      operationId: readAlert
+      responses: { '204': { description: Done } }
+  /roster:
+    get:
+      operationId: roster
+      responses: { '200': { description: Roster } }
+
+  # --- B2 Operations: Team, Accounts, Qualifications ---
+  /employees:
+    get:
+      operationId: listEmployees
+      summary: قائمة الموظفين ضمن نطاق المشاهد (مدير أو مشرف)
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+        - { name: activeOnly, in: query, schema: { type: boolean } }
+      responses:
+        '200': { description: EmployeesList }
+    post:
+      operationId: createEmployee
+      summary: إنشاء موظف جديد مع حساب اختياري ومؤهلات (للمدير فقط)
+      responses:
+        '200': { description: EmployeeDetail }
+  /employees/{id}:
+    get:
+      operationId: getEmployee
+      summary: تفاصيل موظف ضمن النطاق
+      responses:
+        '200': { description: EmployeeDetail }
+    patch:
+      operationId: updateEmployee
+      summary: تعديل بيانات الموظف أو تعطيله (مع معاينة الأثر ومنع إفساد المنشور)
+      responses:
+        '200': { description: EmployeeDetail }
+  /employees/{id}/impact:
+    post:
+      operationId: previewEmployeeImpact
+      summary: معاينة التكليفات والطلبات المتأثرة بتعطيل موظف أو إنهاء مؤهل
+      responses:
+        '200': { description: ImpactPreview }
+  /employees/{id}/qualifications:
+    put:
+      operationId: upsertQualification
+      summary: إضافة أو تعديل أو إنهاء أهلية موظف لنقطة (للمدير فقط)
+      responses:
+        '200': { description: EmployeeDetail }
+
+  /accounts:
+    get:
+      operationId: listAccounts
+      summary: قائمة الحسابات والأدوار والنطاقات (للمدير فقط)
+      responses:
+        '200': { description: AccountsList }
+    post:
+      operationId: createAccount
+      summary: إنشاء حساب وربطه بموظف اختياريًا وتحديد دوره ونطاقه (للمدير فقط)
+      responses:
+        '200': { description: AccountDetail }
+  /accounts/{id}:
+    patch:
+      operationId: updateAccount
+      summary: تعديل دور أو نطاق أو هاتف أو نشاط حساب مع سحب الجلسات المتأثرة ومنع تعطيل آخر مدير
+      responses:
+        '200': { description: AccountDetail }
+  /accounts/{id}/revoke-sessions:
+    post:
+      operationId: revokeAccountSessions
+      summary: إبطال جلسات الحساب فورًا دون حذف تاريخ الموظف
+      responses:
+        '204': { description: Done }
+
+  # --- B2 Operations: Locations & Shift Templates ---
+  /locations:
+    get:
+      operationId: listLocations
+      summary: قراءة النقاط المتاحة في المجمع
+      responses:
+        '200': { description: LocationsList }
+    post:
+      operationId: createLocation
+      summary: إنشاء نقطة عمل جديدة (للمدير فقط)
+      responses:
+        '200': { description: LocationDetail }
+  /locations/{id}:
+    patch:
+      operationId: updateLocation
+      summary: تعديل أو تعطيل نقطة دون المساس بالتاريخ (للمدير فقط)
+      responses:
+        '200': { description: LocationDetail }
+
+  /shift-templates:
+    get:
+      operationId: listShiftTemplates
+      summary: قراءة قوالب الورديات
+      responses:
+        '200': { description: ShiftTemplatesList }
+    post:
+      operationId: createShiftTemplate
+      summary: إنشاء قالب وردية جديد (للمدير فقط)
+      responses:
+        '200': { description: ShiftTemplateDetail }
+  /shift-templates/{id}:
+    patch:
+      operationId: updateShiftTemplate
+      summary: تعديل أو تعطيل قالب دون تعديل الماضي (للمدير فقط)
+      responses:
+        '200': { description: ShiftTemplateDetail }
+
+  # --- B2 Operations: Periods, Editor Batch Changes, Coverage, Candidates, Publish, Lock ---
+  /periods:
+    get:
+      operationId: listPeriods
+      summary: قائمة الفترات حسب الدور والحالة والتاريخ
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [draft, published, locked] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: PeriodsList }
+    post:
+      operationId: createPeriod
+      summary: إنشاء فترة تشغيل مرنة جديدة (للمدير فقط) مع منع التداخل
+      responses:
+        '200': { description: PeriodSummary }
+  /periods/{id}:
+    get:
+      operationId: getPeriod
+      summary: تفاصيل الفترة والتكليفات والراحات ونوافذ الاحتياج ضمن صلاحية المشاهد
+      responses:
+        '200': { description: PeriodDetail }
+  /periods/{id}/changes:
+    post:
+      operationId: applyPeriodChanges
+      summary: معاينة (previewOnly=true) أو تطبيق دفعة تكليفات وراحات ونوافذ احتياج مع فحص النسخة والتغطية وإبطال التبديلات المتأثرة
+      responses:
+        '200': { description: PeriodChangeResult }
+  /periods/{id}/publish:
+    post:
+      operationId: publishPeriod
+      summary: نشر مسودة بعد تحقق النطاق الكامل واكتمال الإعدادات وصفر عجز مخطط ومراجعة الراحة
+      responses:
+        '200': { description: PeriodSummary }
+  /periods/{id}/lock:
+    post:
+      operationId: lockPeriod
+      summary: إقفال فترة منتهية بعد آخر نهاية شفت وتسوية الطلبات المفتوحة (للمدير فقط)
+      responses:
+        '200': { description: PeriodSummary }
+  /periods/{id}/candidates:
+    get:
+      operationId: getPeriodCandidates
+      summary: المرشحون المؤهلون وأسباب استبعاد غير المؤهلين لخانة محددة ضمن النطاق
+      parameters:
+        - { name: locationId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: startAt, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: endAt, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: excludeAssignmentId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: PeriodCandidatesResponse }
+  /coverage:
+    get:
+      operationId: getCoverage
+      summary: حساب مقاطع التغطية والعجز بدقائق المنقذ وتنبيهات الراحة لفترة أو نطاق تاريخ
+      parameters:
+        - { name: periodId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: CoverageReport }
+
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer

@@ -31,6 +31,17 @@ public sealed class ToggleableFaultInjector : ISwapFaultInjector
     }
 }
 
+public sealed class ToggleableB2FaultInjector : IB2FaultInjector
+{
+    public bool ShouldThrow { get; set; }
+
+    public void AfterFirstPeriodBatchChange(Guid periodId)
+    {
+        if (ShouldThrow)
+            throw new InvalidOperationException($"Injected B2 Scenario-11 mid-transaction failure for period {periodId}");
+    }
+}
+
 public sealed class B1TestFactory : WebApplicationFactory<Program>
 {
     public const string TestConnStr =
@@ -39,6 +50,7 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
     // Section 3 reference clock: 2026-12-28 10:00 Africa/Cairo (UTC+2 -> 08:00Z)
     public MutableTestClock Clock { get; } = new(new DateTimeOffset(2026, 12, 28, 8, 0, 0, TimeSpan.Zero));
     public ToggleableFaultInjector FaultInjector { get; } = new();
+    public ToggleableB2FaultInjector B2FaultInjector { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -51,23 +63,42 @@ public sealed class B1TestFactory : WebApplicationFactory<Program>
             services.AddSingleton<IClock>(Clock);
             services.RemoveAll<ISwapFaultInjector>();
             services.AddSingleton<ISwapFaultInjector>(FaultInjector);
+            services.RemoveAll<IB2FaultInjector>();
+            services.AddSingleton<IB2FaultInjector>(B2FaultInjector);
         });
     }
 
     public async Task ResetAndSeedAsync()
     {
-        // Hard isolation guard: tests must NEVER reset jadwalak_dev or any non-_test database!
+        // Hardened multi-layer isolation guard (Jadwalak-B2 Section 2):
+        // 1. Verify connection string points to localhost only and an explicit test database.
         var csb = new NpgsqlConnectionStringBuilder(TestConnStr);
+        var host = csb.Host ?? string.Empty;
+        if (host is not ("127.0.0.1" or "localhost" or "::1"))
+            throw new InvalidOperationException($"Refusing to reset non-local host '{host}'.");
         if (string.IsNullOrWhiteSpace(csb.Database) ||
-            !csb.Database.EndsWith("_test", StringComparison.OrdinalIgnoreCase) ||
-            csb.Database.Equals("jadwalak_dev", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException(
-                $"Refusing to reset non-test database '{csb.Database}'. Only *_test databases may be reset.");
-        }
+            !csb.Database.Equals("jadwalak_test", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Refusing to reset database '{csb.Database}'. Only 'jadwalak_test' is allowed.");
 
         using var scope = Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<JadwalakDbContext>();
+
+        // 2. Verify live PostgreSQL server identity (current_database & current_user) before any DDL.
+        var liveDb = await db.Database
+            .SqlQueryRaw<string>("SELECT current_database() AS \"Value\"")
+            .SingleAsync();
+        var liveUser = await db.Database
+            .SqlQueryRaw<string>("SELECT current_user AS \"Value\"")
+            .SingleAsync();
+
+        if (!liveDb.Equals("jadwalak_test", StringComparison.OrdinalIgnoreCase) ||
+            liveDb.Equals("jadwalak_dev", StringComparison.OrdinalIgnoreCase) ||
+            liveUser.Equals("postgres", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Hard isolation guard aborted reset: liveDb='{liveDb}', liveUser='{liveUser}'.");
+        }
+
         await db.Database.ExecuteSqlRawAsync("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
         await db.Database.ExecuteSqlRawAsync("CREATE EXTENSION IF NOT EXISTS btree_gist;");
         await B1SchemaMigrator.ApplyMigrationsAsync(db);

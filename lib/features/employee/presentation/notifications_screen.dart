@@ -21,7 +21,7 @@ class NotificationsScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SectionHeader(
-              title: 'صندوق الإشعارات (B1 PostgreSQL)',
+              title: 'صندوق الإشعارات (B1+B2 PostgreSQL)',
               subtitle: 'GET /v1/notifications • أول قراءة تُسجّل عبر POST /read (204)',
             ),
             const SizedBox(height: 12),
@@ -29,7 +29,7 @@ class NotificationsScreen extends ConsumerWidget {
               const StateNoticeCard(
                 icon: Icons.notifications_none_rounded,
                 title: 'لا توجد إشعارات',
-                message: 'ستظهر إشعارات طلبات التبديل والقرارات هنا تلقائيًا.',
+                message: 'ستظهر إشعارات التبديل ونشر وتعديل الجداول هنا تلقائيًا.',
               )
             else
               ...b1.alerts.map(
@@ -38,8 +38,12 @@ class NotificationsScreen extends ConsumerWidget {
                   child: Card(
                     child: ListTile(
                       leading: const Icon(Icons.notifications_active_outlined),
-                      title: Text(a.kind),
-                      subtitle: Text(ArabicFormatters.relativeTime(a.createdAt, now)),
+                      title: Text(a.titleAr ?? a.kind),
+                      subtitle: Text(
+                        a.bodyAr != null
+                            ? '${a.bodyAr} • ${ArabicFormatters.relativeTime(a.createdAt, now)}'
+                            : ArabicFormatters.relativeTime(a.createdAt, now),
+                      ),
                       trailing: a.readAt == null
                           ? FilledButton.tonal(
                               onPressed: () => ref

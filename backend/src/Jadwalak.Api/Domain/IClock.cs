@@ -23,3 +23,17 @@ public sealed class NoOpSwapFaultInjector : ISwapFaultInjector
 {
     public void AfterFirstAssignmentSwap(Guid swapId) { }
 }
+
+/// <summary>
+/// Injectable fault hook used exclusively by B2 Scenario 11 rollback tests to simulate
+/// a mid-transaction failure after the first mutation in a period change batch.
+/// </summary>
+public interface IB2FaultInjector
+{
+    void AfterFirstPeriodBatchChange(Guid periodId);
+}
+
+public sealed class NoOpB2FaultInjector : IB2FaultInjector
+{
+    public void AfterFirstPeriodBatchChange(Guid periodId) { }
+}

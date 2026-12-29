@@ -9,8 +9,15 @@ namespace Jadwalak.Api.Data;
 public static class B1SchemaMigrator
 {
     public const string Migration001Id = "0001_b1_initial_schema";
+    public const string Migration002Id = "0002_b2_management_schema";
 
     public static async Task ApplyMigrationsAsync(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        await ApplyMigration001OnlyAsync(db, ct);
+        await ApplyMigration002Async(db, ct);
+    }
+
+    public static async Task ApplyMigration001OnlyAsync(JadwalakDbContext db, CancellationToken ct = default)
     {
         await db.Database.ExecuteSqlRawAsync("""
             CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -277,6 +284,88 @@ public static class B1SchemaMigrator
             );
 
             INSERT INTO schema_migrations(id) VALUES ('0001_b1_initial_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    public static async Task ApplyMigration002Async(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0002_b2_management_schema'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE EXTENSION IF NOT EXISTS btree_gist;
+
+            ALTER TABLE location
+                ADD COLUMN IF NOT EXISTS default_required_per_shift INT NOT NULL DEFAULT 1;
+
+            ALTER TABLE shift_template
+                ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+            ALTER TABLE schedule_period
+                ADD COLUMN IF NOT EXISTS policy_version_id UUID REFERENCES policy_version(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS locked_by_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS snapshot_json TEXT;
+
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'period_no_overlap') THEN
+                    ALTER TABLE schedule_period
+                        ADD CONSTRAINT period_no_overlap EXCLUDE USING gist (
+                            facility_id WITH =,
+                            daterange(start_date, end_date, '[]') WITH &&
+                        );
+                END IF;
+            END $$;
+
+            ALTER TABLE coverage_window
+                ADD COLUMN IF NOT EXISTS period_id UUID REFERENCES schedule_period(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS work_date DATE;
+
+            UPDATE coverage_window
+            SET work_date = (start_at AT TIME ZONE 'Africa/Cairo')::date
+            WHERE work_date IS NULL;
+
+            ALTER TABLE coverage_window
+                ALTER COLUMN work_date SET NOT NULL;
+
+            CREATE INDEX IF NOT EXISTS idx_coverage_window_loc_date ON coverage_window(location_id, work_date);
+
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'coverage_window_no_overlap') THEN
+                    ALTER TABLE coverage_window
+                        ADD CONSTRAINT coverage_window_no_overlap EXCLUDE USING gist (
+                            location_id WITH =,
+                            tstzrange(start_at, end_at, '[)') WITH &&
+                        );
+                END IF;
+            END $$;
+
+            ALTER TABLE assignment
+                ADD COLUMN IF NOT EXISTS location_name_snapshot TEXT,
+                ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ;
+
+            UPDATE assignment a
+            SET location_name_snapshot = l.name
+            FROM location l
+            WHERE a.location_id = l.id AND a.location_name_snapshot IS NULL;
+
+            ALTER TABLE notification
+                ALTER COLUMN swap_id DROP NOT NULL,
+                ADD COLUMN IF NOT EXISTS period_id UUID REFERENCES schedule_period(id) ON DELETE RESTRICT,
+                ADD COLUMN IF NOT EXISTS title_ar TEXT,
+                ADD COLUMN IF NOT EXISTS body_ar TEXT;
+
+            INSERT INTO schema_migrations(id) VALUES ('0002_b2_management_schema');
             """, ct);
 
         await tx.CommitAsync(ct);

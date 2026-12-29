@@ -13,10 +13,13 @@ var connStr = builder.Configuration.GetConnectionString("DefaultConnection")
 builder.Services.AddDbContext<JadwalakDbContext>(opt => opt.UseNpgsql(connStr));
 builder.Services.AddSingleton<IClock, SystemClock>();
 builder.Services.AddSingleton<ISwapFaultInjector, NoOpSwapFaultInjector>();
+builder.Services.AddSingleton<IB2FaultInjector, NoOpB2FaultInjector>();
 builder.Services.AddSingleton<DevOtpMailbox>();
 builder.Services.AddSingleton<IOtpDeliveryAdapter>(sp => sp.GetRequiredService<DevOtpMailbox>());
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<SwapAndScheduleService>();
+builder.Services.AddScoped<TeamAndSetupService>();
+builder.Services.AddScoped<PeriodManagementService>();
 builder.Services.AddHostedService<B1BackgroundWorker>();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(opt => opt.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
@@ -127,7 +130,12 @@ v1.MapPost("/auth/logout", async (HttpContext ctx, AuthService auth, Cancellatio
 v1.MapGet("/me", async (HttpContext ctx, AuthService auth, CancellationToken ct) =>
 {
     var (account, _, facility) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
-    return Results.Ok(new IdentityDto(account.Id, account.EmployeeId, account.DisplayName, account.Role, facility.TimeZone));
+    return Results.Ok(new IdentityDto(
+        AccountId: account.Id,
+        DisplayName: account.DisplayName,
+        Role: account.Role,
+        Zone: facility.TimeZone,
+        EmployeeId: account.EmployeeId));
 })
     .WithName("me")
     .Produces<IdentityDto>(200)
@@ -283,6 +291,305 @@ v1.MapGet("/roster", async (HttpContext ctx, DateOnly date, AuthService auth, Sw
     .Produces<ProblemDto>(400)
     .Produces<ProblemDto>(401)
     .Produces<ProblemDto>(403);
+
+// ============================================================================
+// B2 ENDPOINTS — Team, Accounts, Qualifications, Locations, Shift Templates,
+// Periods, Batch Changes (Preview + Apply), Publish, Lock, Candidates, Coverage
+// ============================================================================
+
+static Guid? TryReadIdempotencyKey(HttpContext ctx)
+{
+    var raw = ctx.Request.Headers["Idempotency-Key"].FirstOrDefault();
+    if (string.IsNullOrWhiteSpace(raw)) return null;
+    if (!Guid.TryParse(raw, out var key))
+        throw new ApiProblemException(400, "INVALID_INPUT", "ترويسة Idempotency-Key يجب أن تكون بصيغة UUID صحيحة.");
+    return key;
+}
+
+// B2-1. Employees
+v1.MapGet("/employees", async (HttpContext ctx, string? search, Guid? locationId, bool? activeOnly, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListEmployeesAsync(account, search, locationId, activeOnly, ct));
+})
+    .WithName("listEmployees")
+    .Produces<EmployeesListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPost("/employees", async (HttpContext ctx, CreateEmployeeDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateEmployeeAsync(account, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("createEmployee")
+    .Produces<EmployeeDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/employees/{id:guid}", async (HttpContext ctx, Guid id, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetEmployeeAsync(account, id, ct));
+})
+    .WithName("getEmployee")
+    .Produces<EmployeeDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPatch("/employees/{id:guid}", async (HttpContext ctx, Guid id, UpdateEmployeeDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpdateEmployeeAsync(account, id, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("updateEmployee")
+    .Produces<EmployeeDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/employees/{id:guid}/impact", async (HttpContext ctx, Guid id, ImpactPreviewRequestDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PreviewEmployeeImpactAsync(account, id, body, ct));
+})
+    .WithName("previewEmployeeImpact")
+    .Produces<ImpactPreviewDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPut("/employees/{id:guid}/qualifications", async (HttpContext ctx, Guid id, UpsertQualificationDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpsertQualificationAsync(account, id, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("upsertQualification")
+    .Produces<EmployeeDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+// B2-2. Accounts
+v1.MapGet("/accounts", async (HttpContext ctx, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListAccountsAsync(account, ct));
+})
+    .WithName("listAccounts")
+    .Produces<AccountsListDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403);
+
+v1.MapPost("/accounts", async (HttpContext ctx, CreateAccountDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateAccountAsync(account, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("createAccount")
+    .Produces<AccountDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPatch("/accounts/{id:guid}", async (HttpContext ctx, Guid id, UpdateAccountDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpdateAccountAsync(account, id, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("updateAccount")
+    .Produces<AccountDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/accounts/{id:guid}/revoke-sessions", async (HttpContext ctx, Guid id, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    await svc.RevokeAccountSessionsAsync(account, id, ctx.TraceIdentifier, ct);
+    return Results.NoContent();
+})
+    .WithName("revokeAccountSessions")
+    .Produces(204)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+// B2-3. Locations & Shift Templates
+v1.MapGet("/locations", async (HttpContext ctx, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListLocationsAsync(account, ct));
+})
+    .WithName("listLocations")
+    .Produces<LocationsListDto>(200)
+    .Produces<ProblemDto>(401);
+
+v1.MapPost("/locations", async (HttpContext ctx, CreateLocationDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateLocationAsync(account, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("createLocation")
+    .Produces<LocationDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(422);
+
+v1.MapPatch("/locations/{id:guid}", async (HttpContext ctx, Guid id, UpdateLocationDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpdateLocationAsync(account, id, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("updateLocation")
+    .Produces<LocationDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/shift-templates", async (HttpContext ctx, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListShiftTemplatesAsync(account, ct));
+})
+    .WithName("listShiftTemplates")
+    .Produces<ShiftTemplatesListDto>(200)
+    .Produces<ProblemDto>(401);
+
+v1.MapPost("/shift-templates", async (HttpContext ctx, CreateShiftTemplateDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreateShiftTemplateAsync(account, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("createShiftTemplate")
+    .Produces<ShiftTemplateDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(422);
+
+v1.MapPatch("/shift-templates/{id:guid}", async (HttpContext ctx, Guid id, UpdateShiftTemplateDto body, AuthService auth, TeamAndSetupService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.UpdateShiftTemplateAsync(account, id, body, ctx.TraceIdentifier, ct));
+})
+    .WithName("updateShiftTemplate")
+    .Produces<ShiftTemplateDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+// B2-4. Periods, Changes, Publish, Lock, Candidates, Coverage
+v1.MapGet("/periods", async (HttpContext ctx, string? status, DateOnly? from, DateOnly? to, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ListPeriodsAsync(account, status, from, to, ct));
+})
+    .WithName("listPeriods")
+    .Produces<PeriodsListDto>(200)
+    .Produces<ProblemDto>(401);
+
+v1.MapPost("/periods", async (HttpContext ctx, CreatePeriodDto body, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.CreatePeriodAsync(account, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("createPeriod")
+    .Produces<PeriodSummaryDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/periods/{id:guid}", async (HttpContext ctx, Guid id, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetPeriodDetailAsync(account, id, ct));
+})
+    .WithName("getPeriod")
+    .Produces<PeriodDetailDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
+
+v1.MapPost("/periods/{id:guid}/changes", async (HttpContext ctx, Guid id, PeriodChangesRequestDto body, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var key = TryReadIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.ApplyPeriodChangesAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("applyPeriodChanges")
+    .Produces<PeriodChangeResultDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/periods/{id:guid}/publish", async (HttpContext ctx, Guid id, PublishPeriodRequestDto body, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.PublishPeriodAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("publishPeriod")
+    .Produces<PeriodSummaryDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapPost("/periods/{id:guid}/lock", async (HttpContext ctx, Guid id, LockPeriodRequestDto body, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var key = RequireIdempotencyKey(ctx);
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.LockPeriodAsync(account, id, body, key, ctx.TraceIdentifier, ct));
+})
+    .WithName("lockPeriod")
+    .Produces<PeriodSummaryDto>(200)
+    .Produces<ProblemDto>(400)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(409)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/periods/{id:guid}/candidates", async (HttpContext ctx, Guid id, Guid locationId, DateTimeOffset startAt, DateTimeOffset endAt, Guid? excludeAssignmentId, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetPeriodCandidatesAsync(account, id, locationId, startAt, endAt, excludeAssignmentId, ct));
+})
+    .WithName("getPeriodCandidates")
+    .Produces<PeriodCandidatesResponseDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404)
+    .Produces<ProblemDto>(422);
+
+v1.MapGet("/coverage", async (HttpContext ctx, Guid periodId, DateOnly? date, Guid? locationId, AuthService auth, PeriodManagementService svc, CancellationToken ct) =>
+{
+    var (account, _, _) = await auth.AuthenticateBearerAsync(ctx.Request.Headers.Authorization, ct);
+    return Results.Ok(await svc.GetCoverageReportAsync(account, periodId, date, locationId, ct));
+})
+    .WithName("getCoverage")
+    .Produces<CoverageReportDto>(200)
+    .Produces<ProblemDto>(401)
+    .Produces<ProblemDto>(403)
+    .Produces<ProblemDto>(404);
 
 app.Run();
 

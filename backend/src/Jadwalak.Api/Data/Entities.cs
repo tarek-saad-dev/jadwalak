@@ -25,6 +25,7 @@ public sealed class Location
     public Guid FacilityId { get; set; }
     public string Name { get; set; } = string.Empty;
     public int SortOrder { get; set; }
+    public int DefaultRequiredPerShift { get; set; } = 1;
     public bool IsActive { get; set; } = true;
 }
 
@@ -98,6 +99,7 @@ public sealed class ShiftTemplate
     public int EndHour { get; set; }
     public int EndMinute { get; set; }
     public int EndDayOffset { get; set; }
+    public bool IsActive { get; set; } = true;
 }
 
 public sealed class SchedulePeriod
@@ -110,6 +112,11 @@ public sealed class SchedulePeriod
     /// <summary>draft | published | locked</summary>
     public string Status { get; set; } = "published";
     public long Version { get; set; } = 1;
+    public Guid? PolicyVersionId { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+    public DateTimeOffset? LockedAt { get; set; }
+    public Guid? LockedByAccountId { get; set; }
+    public string? SnapshotJson { get; set; }
 }
 
 public sealed class CoverageWindow
@@ -117,6 +124,8 @@ public sealed class CoverageWindow
     public Guid Id { get; set; }
     public Guid FacilityId { get; set; }
     public Guid LocationId { get; set; }
+    public Guid? PeriodId { get; set; }
+    public DateOnly WorkDate { get; set; }
     public DateTimeOffset StartAt { get; set; }
     public DateTimeOffset EndAt { get; set; }
     public int RequiredCount { get; set; }
@@ -136,6 +145,8 @@ public sealed class Assignment
     public bool IsCustom { get; set; }
     public long Version { get; set; } = 1;
     public string Origin { get; set; } = "seed";
+    public string? LocationNameSnapshot { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
 }
 
 /// <summary>
@@ -228,7 +239,10 @@ public sealed class Notification
     public Guid FacilityId { get; set; }
     public Guid RecipientAccountId { get; set; }
     public string Kind { get; set; } = string.Empty;
-    public Guid SwapId { get; set; }
+    public Guid? SwapId { get; set; }
+    public Guid? PeriodId { get; set; }
+    public string? TitleAr { get; set; }
+    public string? BodyAr { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? ReadAt { get; set; }
 }

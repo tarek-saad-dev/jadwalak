@@ -12,11 +12,11 @@ public sealed record VerifyDto(Guid ChallengeId, string Code);
 
 public sealed record IdentityDto(
     Guid AccountId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    Guid? EmployeeId,
     string DisplayName,
     string Role,
-    string Zone);
+    string Zone,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? EmployeeId = null);
 
 public sealed record SessionDto(
     string AccessToken,
@@ -102,10 +102,17 @@ public sealed record SwapsDto(
 public sealed record AlertDto(
     Guid Id,
     string Kind,
-    Guid SwapId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? SwapId,
     DateTimeOffset CreatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    DateTimeOffset? ReadAt = null);
+    DateTimeOffset? ReadAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Guid? PeriodId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? TitleAr = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? BodyAr = null);
 
 public sealed record AlertsDto(
     IReadOnlyList<AlertDto> Items,

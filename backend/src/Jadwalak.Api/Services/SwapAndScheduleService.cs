@@ -74,7 +74,7 @@ public sealed class SwapAndScheduleService(
         var assignmentsById = assignmentIds.Count == 0
             ? new Dictionary<Guid, Assignment>()
             : await db.Assignments.AsNoTracking()
-                .Where(a => assignmentIds.Contains(a.Id))
+                .Where(a => assignmentIds.Contains(a.Id) && a.CancelledAt == null)
                 .ToDictionaryAsync(a => a.Id, ct);
 
         var days = new List<DayDto>();
@@ -93,7 +93,8 @@ public sealed class SwapAndScheduleService(
                 .Select(i =>
                 {
                     var a = assignmentsById[i.AssignmentId!.Value];
-                    return ToSlotDto(a, locationsById[a.LocationId].Name);
+                    var locName = a.LocationNameSnapshot ?? locationsById[a.LocationId].Name;
+                    return ToSlotDto(a, locName);
                 })
                 .OrderBy(s => s.StartAt)
                 .ToList();
@@ -128,8 +129,12 @@ public sealed class SwapAndScheduleService(
         if (account.EmployeeId is null)
             throw new ApiProblemException(403, "FORBIDDEN", "هذا المسار متاح للمنقذ صاحب التكليف فقط.");
 
-        var source = await db.Assignments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == assignmentId, ct)
+        var source = await db.Assignments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == assignmentId && a.CancelledAt == null, ct)
             ?? throw new ApiProblemException(404, "NOT_FOUND", "التكليف غير موجود.");
+
+        var sourcePeriod = await db.SchedulePeriods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == source.PeriodId, ct);
+        if (sourcePeriod is null || sourcePeriod.Status != "published")
+            throw new ApiProblemException(409, "PERIOD_NOT_PUBLISHED", "التبديل متاح للفترات المنشورة فقط.");
 
         var myInterval = await db.EmployeeIntervals.AsNoTracking()
             .FirstOrDefaultAsync(i => i.AssignmentId == assignmentId && i.SupersededAt == null && i.Kind == "work", ct);
@@ -149,8 +154,13 @@ public sealed class SwapAndScheduleService(
         if (activeHolds.Contains(source.Id))
             throw new ApiProblemException(409, "HOLD_CONFLICT", "هذا التكليف محجوز بالفعل في طلب تبديل مفتوح.");
 
+        var publishedPeriodIds = await db.SchedulePeriods.AsNoTracking()
+            .Where(p => p.FacilityId == source.FacilityId && p.Status == "published")
+            .Select(p => p.Id)
+            .ToListAsync(ct);
+
         var sameDayAssignments = await db.Assignments.AsNoTracking()
-            .Where(a => a.FacilityId == source.FacilityId && a.WorkDate == source.WorkDate && a.Id != source.Id && a.StartAt > now)
+            .Where(a => a.FacilityId == source.FacilityId && publishedPeriodIds.Contains(a.PeriodId) && a.CancelledAt == null && a.WorkDate == source.WorkDate && a.Id != source.Id && a.StartAt > now)
             .ToListAsync(ct);
 
         var sameDayIds = sameDayAssignments.Select(a => a.Id).ToList();
@@ -745,6 +755,17 @@ public sealed class SwapAndScheduleService(
                 });
                 target.Version += 1;
 
+                // B2 consistency: bump affected SchedulePeriod version(s) inside the same facility-locked transaction
+                // and block swap if either period was locked.
+                var affectedPeriodIds = new[] { source.PeriodId, target.PeriodId }.Distinct().ToList();
+                var affectedPeriods = await db.SchedulePeriods
+                    .Where(p => affectedPeriodIds.Contains(p.Id))
+                    .ToListAsync(ct);
+                if (affectedPeriods.Any(p => p.Status != "published"))
+                    throw new ApiProblemException(409, "PERIOD_LOCKED", "لا يمكن اعتماد التبديل لأن الفترة مقفلة أو غير منشورة.");
+                foreach (var ap in affectedPeriods)
+                    ap.Version += 1;
+
                 swap.Status = "approved";
                 swap.Version += 1;
                 await ReleaseSwapHoldsAsync(swap.Id, ct);
@@ -894,7 +915,7 @@ public sealed class SwapAndScheduleService(
         }
 
         return new AlertsDto(
-            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt)).ToList(),
+            rows.Select(n => new AlertDto(n.Id, n.Kind, n.SwapId, n.CreatedAt, n.ReadAt, n.PeriodId, n.TitleAr, n.BodyAr)).ToList(),
             nextCursor);
     }
 
@@ -923,10 +944,15 @@ public sealed class SwapAndScheduleService(
         var rev = (await db.ViewerRevisions.AsNoTracking()
             .FirstOrDefaultAsync(v => v.AccountId == account.Id, ct))?.Revision ?? 1;
 
-        var scopedLocs = await db.AccountScopes.AsNoTracking()
-            .Where(s => s.AccountId == account.Id)
-            .Select(s => s.LocationId)
-            .ToListAsync(ct);
+        var scopedLocs = account.Role == "admin"
+            ? await db.Locations.AsNoTracking()
+                .Where(l => l.FacilityId == account.FacilityId)
+                .Select(l => l.Id)
+                .ToListAsync(ct)
+            : await db.AccountScopes.AsNoTracking()
+                .Where(s => s.AccountId == account.Id)
+                .Select(s => s.LocationId)
+                .ToListAsync(ct);
 
         var publishedPeriods = await db.SchedulePeriods.AsNoTracking()
             .Where(p => p.FacilityId == account.FacilityId && p.Status != "draft" && date >= p.StartDate && date <= p.EndDate)
@@ -937,7 +963,7 @@ public sealed class SwapAndScheduleService(
             return new RosterDto(rev, clock.UtcNow, date.ToString("yyyy-MM-dd"), Array.Empty<RosterEntryDto>());
 
         var assignments = await db.Assignments.AsNoTracking()
-            .Where(a => publishedPeriods.Contains(a.PeriodId) && a.WorkDate == date && scopedLocs.Contains(a.LocationId))
+            .Where(a => publishedPeriods.Contains(a.PeriodId) && a.CancelledAt == null && a.WorkDate == date && scopedLocs.Contains(a.LocationId))
             .OrderBy(a => a.StartAt)
             .ToListAsync(ct);
 
@@ -959,7 +985,7 @@ public sealed class SwapAndScheduleService(
         {
             if (!activeWork.TryGetValue(a.Id, out var interval)) continue;
             items.Add(new RosterEntryDto(
-                Slot: ToSlotDto(a, locNames[a.LocationId]),
+                Slot: ToSlotDto(a, a.LocationNameSnapshot ?? locNames[a.LocationId]),
                 EmployeeId: interval.EmployeeId,
                 EmployeeName: empNames[interval.EmployeeId]));
         }

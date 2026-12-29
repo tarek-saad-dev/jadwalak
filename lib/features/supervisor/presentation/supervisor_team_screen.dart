@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/models.dart';
 import '../../../core/domain/scheduling_engine.dart';
+import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/arabic_formatters.dart';
@@ -24,15 +25,93 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(sessionProvider).isLiveB1) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: StateNoticeCard(
-            icon: Icons.groups_outlined,
-            title: 'غير متاح في هذه النسخة (B1)',
-            message: 'إدارة الفريق والحضور والتقارير مجدولة للدفعات B2 وB4 وB5.',
+      final b1 = ref.watch(b1LiveProvider);
+      final filtered = b1.employees.where((e) {
+        if (_search.trim().isEmpty) return true;
+        final q = _search.trim().toLowerCase();
+        return (e['displayName'] as String).toLowerCase().contains(q) ||
+            (e['code'] as String).toLowerCase().contains(q);
+      }).toList();
+
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: SegmentedButton<int>(
+              segments: [
+                ButtonSegment(
+                  value: 0,
+                  icon: const Icon(Icons.people_alt_rounded, size: 17),
+                  label: Text('الفريق (${b1.activeLifeguardCount})'),
+                ),
+                const ButtonSegment(
+                  value: 1,
+                  icon: Icon(Icons.how_to_reg_rounded, size: 17),
+                  label: Text('حضور اليوم (B4)'),
+                ),
+                const ButtonSegment(
+                  value: 2,
+                  icon: Icon(Icons.analytics_rounded, size: 17),
+                  label: Text('التقارير (B5)'),
+                ),
+              ],
+              selected: {_subTab},
+              onSelectionChanged: (s) => setState(() => _subTab = s.first),
+            ),
           ),
-        ),
+          Expanded(
+            child: _subTab == 0
+                ? SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          decoration: const InputDecoration(
+                            hintText: 'ابحث بالاسم أو الكود...',
+                            prefixIcon: Icon(Icons.search_rounded),
+                          ),
+                          onChanged: (v) => setState(() => _search = v),
+                        ),
+                        const SizedBox(height: 12),
+                        SectionHeader(
+                          title: 'دليل الفريق ضمن نطاقك (${filtered.length})',
+                          subtitle: 'GET /v1/employees • B2 PostgreSQL',
+                        ),
+                        const SizedBox(height: 10),
+                        ...filtered.map((e) {
+                          final quals = (e['qualifications'] as List? ?? []).cast<Map<String, dynamic>>();
+                          final qNames = quals.map((q) => q['locationName'] as String? ?? '').join('، ');
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Card(
+                              child: ListTile(
+                                title: Text('${e['displayName']} (${e['code']})'),
+                                subtitle: Text('الأساسية: ${e['primaryLocationName']} • الأهلية: ${qNames.isEmpty ? 'بدون' : qNames}'),
+                                trailing: StatusBadge(
+                                  label: e['isActive'] == true ? 'نشط' : 'موقوف',
+                                  tone: e['isActive'] == true ? SemanticTone.success : SemanticTone.neutral,
+                                  compact: true,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  )
+                : const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: StateNoticeCard(
+                        icon: Icons.schedule_rounded,
+                        title: 'غير متاح في هذه النسخة (B2)',
+                        message: 'حضور اليوم مجدول في B4 والتقارير التفصيلية في B5.',
+                      ),
+                    ),
+                  ),
+          ),
+        ],
       );
     }
     final isNarrow = MediaQuery.sizeOf(context).width < 600;

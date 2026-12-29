@@ -3,12 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../utils/arabic_formatters.dart';
 import '../../data/api/b1_api_client.dart';
 
-/// Live state for B1 ASP.NET Core + PostgreSQL mode (strictly isolated from MockJadwalakRepository).
+/// Live state for B1+B2 ASP.NET Core + PostgreSQL mode (strictly isolated from MockJadwalakRepository).
 class B1LiveState {
   const B1LiveState({
     this.session,
     this.challengeId,
     this.loading = false,
+    this.isOffline = false,
     this.error,
     this.revision = 1,
     this.schedule,
@@ -17,11 +18,20 @@ class B1LiveState {
     this.roster = const [],
     this.rosterDate = '',
     this.lastSyncedAt,
+    this.locations = const [],
+    this.shiftTemplates = const [],
+    this.employees = const [],
+    this.activeLifeguardCount = 0,
+    this.accounts = const [],
+    this.periods = const [],
+    this.selectedPeriodId,
+    this.selectedPeriodDetail,
   });
 
   final B1Session? session;
   final String? challengeId;
   final bool loading;
+  final bool isOffline;
   final String? error;
   final int revision;
   final B1Schedule? schedule;
@@ -30,6 +40,14 @@ class B1LiveState {
   final List<B1RosterEntry> roster;
   final String rosterDate;
   final DateTime? lastSyncedAt;
+  final List<Map<String, dynamic>> locations;
+  final List<Map<String, dynamic>> shiftTemplates;
+  final List<Map<String, dynamic>> employees;
+  final int activeLifeguardCount;
+  final List<Map<String, dynamic>> accounts;
+  final List<Map<String, dynamic>> periods;
+  final String? selectedPeriodId;
+  final Map<String, dynamic>? selectedPeriodDetail;
 
   bool get isSignedIn => session != null;
 
@@ -41,6 +59,7 @@ class B1LiveState {
     String? challengeId,
     bool clearChallenge = false,
     bool? loading,
+    bool? isOffline,
     String? error,
     bool clearError = false,
     int? revision,
@@ -51,11 +70,21 @@ class B1LiveState {
     List<B1RosterEntry>? roster,
     String? rosterDate,
     DateTime? lastSyncedAt,
+    List<Map<String, dynamic>>? locations,
+    List<Map<String, dynamic>>? shiftTemplates,
+    List<Map<String, dynamic>>? employees,
+    int? activeLifeguardCount,
+    List<Map<String, dynamic>>? accounts,
+    List<Map<String, dynamic>>? periods,
+    String? selectedPeriodId,
+    Map<String, dynamic>? selectedPeriodDetail,
+    bool clearSelectedPeriod = false,
   }) {
     return B1LiveState(
       session: clearSession ? null : (session ?? this.session),
       challengeId: clearChallenge ? null : (challengeId ?? this.challengeId),
       loading: loading ?? this.loading,
+      isOffline: isOffline ?? this.isOffline,
       error: clearError ? null : (error ?? this.error),
       revision: revision ?? this.revision,
       schedule: clearSchedule ? null : (schedule ?? this.schedule),
@@ -64,6 +93,18 @@ class B1LiveState {
       roster: roster ?? this.roster,
       rosterDate: rosterDate ?? this.rosterDate,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      locations: locations ?? this.locations,
+      shiftTemplates: shiftTemplates ?? this.shiftTemplates,
+      employees: employees ?? this.employees,
+      activeLifeguardCount: activeLifeguardCount ?? this.activeLifeguardCount,
+      accounts: accounts ?? this.accounts,
+      periods: periods ?? this.periods,
+      selectedPeriodId: clearSelectedPeriod
+          ? null
+          : (selectedPeriodId ?? this.selectedPeriodId),
+      selectedPeriodDetail: clearSelectedPeriod
+          ? null
+          : (selectedPeriodDetail ?? this.selectedPeriodDetail),
     );
   }
 }
@@ -93,7 +134,7 @@ class B1LiveController extends Notifier<B1LiveState> {
       if (token == null) return;
       try {
         final rev = await _api.getRevision(token);
-        if (rev != state.revision) {
+        if (state.isOffline || rev != state.revision) {
           await refreshAll(silent: true);
         }
       } on B1ApiException catch (e) {
@@ -101,7 +142,14 @@ class B1LiveController extends Notifier<B1LiveState> {
           _pollTimer?.cancel();
           state = state.copyWith(clearSession: true, error: e.messageAr);
         }
-      } catch (_) {}
+      } catch (_) {
+        if (!state.isOffline) {
+          state = state.copyWith(
+            isOffline: true,
+            error: 'انقطع الاتصال بالخادم — التعديلات موقوفة مؤقتًا حتى عودة الاتصال.',
+          );
+        }
+      }
     });
   }
 
@@ -164,19 +212,26 @@ class B1LiveController extends Notifier<B1LiveState> {
     try {
       final now = DateTime.now();
       final from = ArabicFormatters.dateKey(now.subtract(const Duration(days: 1)));
-      final to = ArabicFormatters.dateKey(now.add(const Duration(days: 14)));
+      final to = ArabicFormatters.dateKey(now.add(const Duration(days: 29)));
       final rev = await _api.getRevision(s.accessToken);
       final alerts = await _api.listNotifications(s.accessToken);
+      final locations = await _api.listLocations(s.accessToken);
+      final templates = await _api.listShiftTemplates(s.accessToken);
+      final periods = await _api.listPeriods(s.accessToken);
 
       if (s.identity.role == 'employee') {
         final sched = await _api.getMySchedule(s.accessToken, from: from, to: to);
         final swaps = await _api.listSwaps(s.accessToken, scope: 'mine');
         state = state.copyWith(
           loading: false,
+          isOffline: false,
           revision: rev,
           schedule: sched,
           swaps: swaps,
           alerts: alerts,
+          locations: locations,
+          shiftTemplates: templates,
+          periods: periods,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
@@ -186,12 +241,35 @@ class B1LiveController extends Notifier<B1LiveState> {
           s.accessToken,
           date: state.rosterDate.isEmpty ? _defaultWorkDate() : state.rosterDate,
         );
+        final empsRes = await _api.listEmployees(s.accessToken);
+        final accounts = s.identity.role == 'admin'
+            ? await _api.listAccounts(s.accessToken)
+            : const <Map<String, dynamic>>[];
+
+        String? activePeriodId = state.selectedPeriodId;
+        if (activePeriodId == null || !periods.any((p) => p['id'] == activePeriodId)) {
+          activePeriodId = periods.isNotEmpty ? periods.first['id'] as String : null;
+        }
+        Map<String, dynamic>? detail;
+        if (activePeriodId != null) {
+          detail = await _api.getPeriodDetail(s.accessToken, activePeriodId);
+        }
+
         state = state.copyWith(
           loading: false,
+          isOffline: false,
           revision: rev,
           swaps: swaps,
           roster: rosterRes.items,
           alerts: alerts,
+          locations: locations,
+          shiftTemplates: templates,
+          employees: empsRes.items,
+          activeLifeguardCount: empsRes.activeLifeguardCount,
+          accounts: accounts,
+          periods: periods,
+          selectedPeriodId: activePeriodId,
+          selectedPeriodDetail: detail,
           lastSyncedAt: DateTime.now(),
           clearError: true,
         );
@@ -206,7 +284,8 @@ class B1LiveController extends Notifier<B1LiveState> {
     } catch (_) {
       state = state.copyWith(
         loading: false,
-        error: 'انقطع الاتصال بخادم B1 (${_api.baseUrl}). أعد المحاولة عند عودة الخدمة.',
+        isOffline: true,
+        error: 'انقطع الاتصال بخادم Jadwalak (${_api.baseUrl}). التعديلات موقوفة حتى عودة الاتصال.',
       );
     }
   }
@@ -323,6 +402,205 @@ class B1LiveController extends Notifier<B1LiveState> {
       await _api.markNotificationRead(token, alertId);
       await refreshAll(silent: true);
     } catch (_) {}
+  }
+
+  // --- B2 Controller Methods ---
+
+  Future<void> selectPeriod(String periodId) async {
+    final token = state.session?.accessToken;
+    if (token == null) return;
+    state = state.copyWith(selectedPeriodId: periodId, loading: true, clearError: true);
+    try {
+      final detail = await _api.getPeriodDetail(token, periodId);
+      state = state.copyWith(loading: false, selectedPeriodDetail: detail);
+    } on B1ApiException catch (e) {
+      state = state.copyWith(loading: false, error: e.messageAr);
+    } catch (_) {
+      state = state.copyWith(loading: false, isOffline: true, error: 'تعذّر تحميل تفاصيل الفترة.');
+    }
+  }
+
+  Future<String?> createEmployee({
+    required String code,
+    required String displayName,
+    required String primaryLocationId,
+    List<String> qualifiedLocationIds = const [],
+    String? phoneE164,
+    String role = 'employee',
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      await _api.createEmployee(
+        token,
+        code: code,
+        displayName: displayName,
+        primaryLocationId: primaryLocationId,
+        qualifiedLocationIds: qualifiedLocationIds,
+        phoneE164: phoneE164,
+        role: role,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إنشاء الموظف.';
+    }
+  }
+
+  Future<String?> createPeriod({
+    required String name,
+    required String startDate,
+    required String endDate,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الحفظ أثناء انقطاع الاتصال.';
+    try {
+      final created = await _api.createPeriod(
+        token,
+        name: name,
+        startDate: startDate,
+        endDate: endDate,
+      );
+      state = state.copyWith(selectedPeriodId: created['id'] as String);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إنشاء الفترة.';
+    }
+  }
+
+  Future<({Map<String, dynamic>? result, String? error})> runPeriodChanges({
+    required String periodId,
+    required int expectedVersion,
+    required bool previewOnly,
+    required List<Map<String, dynamic>> changes,
+    String? reason,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) {
+      return (result: null, error: 'لا يمكن التعديل أثناء انقطاع الاتصال.');
+    }
+    try {
+      final res = await _api.applyPeriodChanges(
+        token,
+        periodId: periodId,
+        expectedVersion: expectedVersion,
+        previewOnly: previewOnly,
+        changes: changes,
+        reason: reason,
+      );
+      if (!previewOnly) {
+        await refreshAll();
+      }
+      return (result: res, error: null);
+    } on B1ApiException catch (e) {
+      return (result: null, error: e.messageAr);
+    } catch (_) {
+      return (result: null, error: 'تعذّر تنفيذ التغييرات على الفترة.');
+    }
+  }
+
+  Future<String?> publishSelectedPeriod({bool acknowledgeRestWarnings = true}) async {
+    final token = state.session?.accessToken;
+    final detail = state.selectedPeriodDetail;
+    if (token == null || detail == null || state.isOffline) {
+      return 'لا يمكن النشر أثناء انقطاع الاتصال.';
+    }
+    final p = detail['period'] as Map<String, dynamic>;
+    try {
+      await _api.publishPeriod(
+        token,
+        periodId: p['id'] as String,
+        expectedVersion: (p['version'] as num).toInt(),
+        acknowledgeRestWarnings: acknowledgeRestWarnings,
+      );
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر نشر الفترة.';
+    }
+  }
+
+  Future<String?> lockPeriodById(String periodId, int expectedVersion) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن الإقفال أثناء انقطاع الاتصال.';
+    try {
+      await _api.lockPeriod(token, periodId: periodId, expectedVersion: expectedVersion);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إقفال الفترة.';
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchPeriodCandidates({
+    required String periodId,
+    required String locationId,
+    required DateTime startAt,
+    required DateTime endAt,
+  }) async {
+    final token = state.session?.accessToken;
+    if (token == null) return const [];
+    try {
+      return await _api.getPeriodCandidates(
+        token,
+        periodId: periodId,
+        locationId: locationId,
+        startAt: startAt,
+        endAt: endAt,
+      );
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String?> updateAccountRoleOrActive(String accountId, Map<String, dynamic> patch) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التعديل أثناء انقطاع الاتصال.';
+    try {
+      await _api.updateAccount(token, accountId, patch);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تحديث الحساب.';
+    }
+  }
+
+  Future<String?> revokeSessions(String accountId) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التنفيذ أثناء انقطاع الاتصال.';
+    try {
+      await _api.revokeAccountSessions(token, accountId);
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر إبطال الجلسات.';
+    }
+  }
+
+  Future<String?> updateLocationConfig(String locationId, Map<String, dynamic> patch) async {
+    final token = state.session?.accessToken;
+    if (token == null || state.isOffline) return 'لا يمكن التعديل أثناء انقطاع الاتصال.';
+    try {
+      await _api.updateLocation(token, locationId, patch);
+      await refreshAll();
+      return null;
+    } on B1ApiException catch (e) {
+      return e.messageAr;
+    } catch (_) {
+      return 'تعذّر تحديث النقطة.';
+    }
   }
 
   Future<void> logout() async {
