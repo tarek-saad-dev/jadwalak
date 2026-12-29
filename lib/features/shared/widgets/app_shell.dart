@@ -516,6 +516,29 @@ class AppShell extends ConsumerWidget {
                                 );
                               }).toList(),
                             ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.turquoiseLight,
+                                  side: const BorderSide(
+                                    color: AppColors.turquoise,
+                                  ),
+                                  minimumSize: const Size(0, 34),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                ),
+                                onPressed: () => context.go('/b1-live'),
+                                icon: const Icon(Icons.dns_rounded, size: 14),
+                                label: const Text(
+                                  'خادم B1 (PostgreSQL)',
+                                  style: TextStyle(fontSize: 11.5),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),

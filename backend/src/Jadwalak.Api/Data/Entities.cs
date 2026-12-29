@@ -1,0 +1,257 @@
+namespace Jadwalak.Api.Data;
+
+public sealed class Facility
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string TimeZone { get; set; } = "Africa/Cairo";
+    public long LockTick { get; set; } = 1;
+}
+
+public sealed class PolicyVersion
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public DateTimeOffset EffectiveFrom { get; set; }
+    public int SwapExpiryHours { get; set; } = 24;
+    public int MinRestHours { get; set; } = 0;
+    public int TransitionMinutes { get; set; } = 0;
+    public string ApprovedBy { get; set; } = "System Seed";
+}
+
+public sealed class Location
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class Employee
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public Guid PrimaryLocationId { get; set; }
+    /// <summary>yes | unknown | no</summary>
+    public string SwapAvailability { get; set; } = "unknown";
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class Account
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid? EmployeeId { get; set; }
+    public string PhoneE164 { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    /// <summary>employee | supervisor | admin</summary>
+    public string Role { get; set; } = "employee";
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class AccountScope
+{
+    public Guid AccountId { get; set; }
+    public Guid LocationId { get; set; }
+}
+
+public sealed class EmployeeQualification
+{
+    public Guid EmployeeId { get; set; }
+    public Guid LocationId { get; set; }
+    public DateTimeOffset ValidFrom { get; set; }
+    public DateTimeOffset? ValidTo { get; set; }
+}
+
+public sealed class AuthChallenge
+{
+    public Guid Id { get; set; }
+    public Guid? AccountId { get; set; }
+    public string PhoneE164 { get; set; } = string.Empty;
+    public string CodeHash { get; set; } = string.Empty;
+    public int Attempts { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class UserSession
+{
+    public Guid Id { get; set; }
+    public Guid AccountId { get; set; }
+    public string TokenHash { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class ShiftTemplate
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public int StartHour { get; set; }
+    public int StartMinute { get; set; }
+    public int EndHour { get; set; }
+    public int EndMinute { get; set; }
+    public int EndDayOffset { get; set; }
+}
+
+public sealed class SchedulePeriod
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+    /// <summary>draft | published | locked</summary>
+    public string Status { get; set; } = "published";
+    public long Version { get; set; } = 1;
+}
+
+public sealed class CoverageWindow
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid LocationId { get; set; }
+    public DateTimeOffset StartAt { get; set; }
+    public DateTimeOffset EndAt { get; set; }
+    public int RequiredCount { get; set; }
+    public bool IsOpen { get; set; } = true;
+}
+
+public sealed class Assignment
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid PeriodId { get; set; }
+    public Guid LocationId { get; set; }
+    public Guid? TemplateId { get; set; }
+    public DateOnly WorkDate { get; set; }
+    public DateTimeOffset StartAt { get; set; }
+    public DateTimeOffset EndAt { get; set; }
+    public bool IsCustom { get; set; }
+    public long Version { get; set; } = 1;
+    public string Origin { get; set; } = "seed";
+}
+
+/// <summary>
+/// Unified time interval table with PostgreSQL GiST exclusion constraints:
+/// employee_no_overlap & slot_no_double_fill where superseded_at IS NULL.
+/// </summary>
+public sealed class EmployeeInterval
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid EmployeeId { get; set; }
+    /// <summary>work | rest | leave | sick</summary>
+    public string Kind { get; set; } = "work";
+    public DateTimeOffset StartAt { get; set; }
+    public DateTimeOffset EndAt { get; set; }
+    public Guid? AssignmentId { get; set; }
+    public string Source { get; set; } = "seed";
+    public DateTimeOffset? SupersededAt { get; set; }
+}
+
+public sealed class SwapRequest
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid RequesterEmployeeId { get; set; }
+    public Guid CounterpartEmployeeId { get; set; }
+    public Guid SourceAssignmentId { get; set; }
+    public long SourceVersionSnapshot { get; set; }
+    public Guid TargetAssignmentId { get; set; }
+    public long TargetVersionSnapshot { get; set; }
+    public string SourceSnapshotJson { get; set; } = "{}";
+    public string TargetSnapshotJson { get; set; } = "{}";
+    /// <summary>pending_counterpart | pending_supervisor | approved | rejected_counterpart | rejected_supervisor | cancelled | expired | invalidated</summary>
+    public string Status { get; set; } = "pending_counterpart";
+    public DateTimeOffset ExpiresAt { get; set; }
+    public long Version { get; set; } = 1;
+    public string? Note { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class SwapHold
+{
+    public Guid AssignmentId { get; set; }
+    public Guid SwapRequestId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class RequestEvent
+{
+    public Guid Id { get; set; }
+    public Guid SwapRequestId { get; set; }
+    public string Transition { get; set; } = string.Empty;
+    public Guid? ActorAccountId { get; set; }
+    public long Version { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+public sealed class AuditEvent
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid? ActorAccountId { get; set; }
+    public string SubjectType { get; set; } = string.Empty;
+    public Guid SubjectId { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public string? BeforeJson { get; set; }
+    public string? AfterJson { get; set; }
+    public string CorrelationId { get; set; } = string.Empty;
+    public DateTimeOffset At { get; set; }
+}
+
+public sealed class IdempotencyRecord
+{
+    public Guid AccountId { get; set; }
+    public Guid Key { get; set; }
+    public string Method { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string PayloadHash { get; set; } = string.Empty;
+    public int StatusCode { get; set; }
+    public string ResponseJson { get; set; } = "{}";
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class Notification
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public Guid RecipientAccountId { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public Guid SwapId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ReadAt { get; set; }
+}
+
+public sealed class OutboxEvent
+{
+    public Guid Id { get; set; }
+    public Guid FacilityId { get; set; }
+    public string EventKey { get; set; } = string.Empty;
+    public string EventType { get; set; } = string.Empty;
+    public Guid EntityId { get; set; }
+    public long EntityVersion { get; set; }
+    public string PayloadJson { get; set; } = "{}";
+    /// <summary>pending | delivered | suppressed | failed</summary>
+    public string State { get; set; } = "pending";
+    public int Attempts { get; set; }
+    public DateTimeOffset NextAttemptAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class ViewerRevision
+{
+    public Guid AccountId { get; set; }
+    public long Revision { get; set; } = 1;
+    public DateTimeOffset UpdatedAt { get; set; }
+}

@@ -1,0 +1,322 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Jadwalak.Api.Data;
+
+public sealed class JadwalakDbContext(DbContextOptions<JadwalakDbContext> options) : DbContext(options)
+{
+    public DbSet<Facility> Facilities => Set<Facility>();
+    public DbSet<PolicyVersion> PolicyVersions => Set<PolicyVersion>();
+    public DbSet<Location> Locations => Set<Location>();
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<AccountScope> AccountScopes => Set<AccountScope>();
+    public DbSet<EmployeeQualification> EmployeeQualifications => Set<EmployeeQualification>();
+    public DbSet<AuthChallenge> AuthChallenges => Set<AuthChallenge>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<ShiftTemplate> ShiftTemplates => Set<ShiftTemplate>();
+    public DbSet<SchedulePeriod> SchedulePeriods => Set<SchedulePeriod>();
+    public DbSet<CoverageWindow> CoverageWindows => Set<CoverageWindow>();
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+    public DbSet<EmployeeInterval> EmployeeIntervals => Set<EmployeeInterval>();
+    public DbSet<SwapRequest> SwapRequests => Set<SwapRequest>();
+    public DbSet<SwapHold> SwapHolds => Set<SwapHold>();
+    public DbSet<RequestEvent> RequestEvents => Set<RequestEvent>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<OutboxEvent> OutboxEvents => Set<OutboxEvent>();
+    public DbSet<ViewerRevision> ViewerRevisions => Set<ViewerRevision>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<Facility>(e =>
+        {
+            e.ToTable("facility");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.Name).HasColumnName("name");
+            e.Property(x => x.TimeZone).HasColumnName("time_zone");
+            e.Property(x => x.LockTick).HasColumnName("lock_tick");
+        });
+
+        b.Entity<PolicyVersion>(e =>
+        {
+            e.ToTable("policy_version");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.EffectiveFrom).HasColumnName("effective_from");
+            e.Property(x => x.SwapExpiryHours).HasColumnName("swap_expiry_hours");
+            e.Property(x => x.MinRestHours).HasColumnName("min_rest_hours");
+            e.Property(x => x.TransitionMinutes).HasColumnName("transition_minutes");
+            e.Property(x => x.ApprovedBy).HasColumnName("approved_by");
+        });
+
+        b.Entity<Location>(e =>
+        {
+            e.ToTable("location");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Name).HasColumnName("name");
+            e.Property(x => x.SortOrder).HasColumnName("sort_order");
+            e.Property(x => x.IsActive).HasColumnName("is_active");
+        });
+
+        b.Entity<Employee>(e =>
+        {
+            e.ToTable("employee");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Code).HasColumnName("code");
+            e.Property(x => x.DisplayName).HasColumnName("display_name");
+            e.Property(x => x.PrimaryLocationId).HasColumnName("primary_location_id");
+            e.Property(x => x.SwapAvailability).HasColumnName("swap_availability");
+            e.Property(x => x.IsActive).HasColumnName("is_active");
+        });
+
+        b.Entity<Account>(e =>
+        {
+            e.ToTable("account");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.PhoneE164).HasColumnName("phone_e164");
+            e.Property(x => x.DisplayName).HasColumnName("display_name");
+            e.Property(x => x.Role).HasColumnName("role");
+            e.Property(x => x.IsActive).HasColumnName("is_active");
+        });
+
+        b.Entity<AccountScope>(e =>
+        {
+            e.ToTable("account_scope");
+            e.HasKey(x => new { x.AccountId, x.LocationId });
+            e.Property(x => x.AccountId).HasColumnName("account_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+        });
+
+        b.Entity<EmployeeQualification>(e =>
+        {
+            e.ToTable("employee_qualification");
+            e.HasKey(x => new { x.EmployeeId, x.LocationId });
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.ValidFrom).HasColumnName("valid_from");
+            e.Property(x => x.ValidTo).HasColumnName("valid_to");
+        });
+
+        b.Entity<AuthChallenge>(e =>
+        {
+            e.ToTable("auth_challenge");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.AccountId).HasColumnName("account_id");
+            e.Property(x => x.PhoneE164).HasColumnName("phone_e164");
+            e.Property(x => x.CodeHash).HasColumnName("code_hash");
+            e.Property(x => x.Attempts).HasColumnName("attempts");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.ConsumedAt).HasColumnName("consumed_at");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<UserSession>(e =>
+        {
+            e.ToTable("user_session");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.AccountId).HasColumnName("account_id");
+            e.Property(x => x.TokenHash).HasColumnName("token_hash");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<ShiftTemplate>(e =>
+        {
+            e.ToTable("shift_template");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Label).HasColumnName("label");
+            e.Property(x => x.StartHour).HasColumnName("start_hour");
+            e.Property(x => x.StartMinute).HasColumnName("start_minute");
+            e.Property(x => x.EndHour).HasColumnName("end_hour");
+            e.Property(x => x.EndMinute).HasColumnName("end_minute");
+            e.Property(x => x.EndDayOffset).HasColumnName("end_day_offset");
+        });
+
+        b.Entity<SchedulePeriod>(e =>
+        {
+            e.ToTable("schedule_period");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.Name).HasColumnName("name");
+            e.Property(x => x.StartDate).HasColumnName("start_date");
+            e.Property(x => x.EndDate).HasColumnName("end_date");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.Version).HasColumnName("version");
+        });
+
+        b.Entity<CoverageWindow>(e =>
+        {
+            e.ToTable("coverage_window");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.StartAt).HasColumnName("start_at");
+            e.Property(x => x.EndAt).HasColumnName("end_at");
+            e.Property(x => x.RequiredCount).HasColumnName("required_count");
+            e.Property(x => x.IsOpen).HasColumnName("is_open");
+        });
+
+        b.Entity<Assignment>(e =>
+        {
+            e.ToTable("assignment");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.PeriodId).HasColumnName("period_id");
+            e.Property(x => x.LocationId).HasColumnName("location_id");
+            e.Property(x => x.TemplateId).HasColumnName("template_id");
+            e.Property(x => x.WorkDate).HasColumnName("work_date");
+            e.Property(x => x.StartAt).HasColumnName("start_at");
+            e.Property(x => x.EndAt).HasColumnName("end_at");
+            e.Property(x => x.IsCustom).HasColumnName("is_custom");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.Origin).HasColumnName("origin");
+        });
+
+        b.Entity<EmployeeInterval>(e =>
+        {
+            e.ToTable("employee_interval");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.EmployeeId).HasColumnName("employee_id");
+            e.Property(x => x.Kind).HasColumnName("kind");
+            e.Property(x => x.StartAt).HasColumnName("start_at");
+            e.Property(x => x.EndAt).HasColumnName("end_at");
+            e.Property(x => x.AssignmentId).HasColumnName("assignment_id");
+            e.Property(x => x.Source).HasColumnName("source");
+            e.Property(x => x.SupersededAt).HasColumnName("superseded_at");
+        });
+
+        b.Entity<SwapRequest>(e =>
+        {
+            e.ToTable("swap_request");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.RequesterEmployeeId).HasColumnName("requester_employee_id");
+            e.Property(x => x.CounterpartEmployeeId).HasColumnName("counterpart_employee_id");
+            e.Property(x => x.SourceAssignmentId).HasColumnName("source_assignment_id");
+            e.Property(x => x.SourceVersionSnapshot).HasColumnName("source_version_snapshot");
+            e.Property(x => x.TargetAssignmentId).HasColumnName("target_assignment_id");
+            e.Property(x => x.TargetVersionSnapshot).HasColumnName("target_version_snapshot");
+            e.Property(x => x.SourceSnapshotJson).HasColumnName("source_snapshot_json");
+            e.Property(x => x.TargetSnapshotJson).HasColumnName("target_snapshot_json");
+            e.Property(x => x.Status).HasColumnName("status");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.Note).HasColumnName("note");
+            e.Property(x => x.Reason).HasColumnName("reason");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<SwapHold>(e =>
+        {
+            e.ToTable("swap_hold");
+            e.HasKey(x => x.AssignmentId);
+            e.Property(x => x.AssignmentId).HasColumnName("assignment_id");
+            e.Property(x => x.SwapRequestId).HasColumnName("swap_request_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<RequestEvent>(e =>
+        {
+            e.ToTable("request_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.SwapRequestId).HasColumnName("swap_request_id");
+            e.Property(x => x.Transition).HasColumnName("transition");
+            e.Property(x => x.ActorAccountId).HasColumnName("actor_account_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.Reason).HasColumnName("reason");
+            e.Property(x => x.At).HasColumnName("at");
+        });
+
+        b.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("audit_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.ActorAccountId).HasColumnName("actor_account_id");
+            e.Property(x => x.SubjectType).HasColumnName("subject_type");
+            e.Property(x => x.SubjectId).HasColumnName("subject_id");
+            e.Property(x => x.Action).HasColumnName("action");
+            e.Property(x => x.BeforeJson).HasColumnName("before_json");
+            e.Property(x => x.AfterJson).HasColumnName("after_json");
+            e.Property(x => x.CorrelationId).HasColumnName("correlation_id");
+            e.Property(x => x.At).HasColumnName("at");
+        });
+
+        b.Entity<IdempotencyRecord>(e =>
+        {
+            e.ToTable("idempotency_record");
+            e.HasKey(x => new { x.AccountId, x.Key });
+            e.Property(x => x.AccountId).HasColumnName("account_id");
+            e.Property(x => x.Key).HasColumnName("key");
+            e.Property(x => x.Method).HasColumnName("method");
+            e.Property(x => x.Path).HasColumnName("path");
+            e.Property(x => x.PayloadHash).HasColumnName("payload_hash");
+            e.Property(x => x.StatusCode).HasColumnName("status_code");
+            e.Property(x => x.ResponseJson).HasColumnName("response_json");
+            e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<Notification>(e =>
+        {
+            e.ToTable("notification");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.RecipientAccountId).HasColumnName("recipient_account_id");
+            e.Property(x => x.Kind).HasColumnName("kind");
+            e.Property(x => x.SwapId).HasColumnName("swap_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.ReadAt).HasColumnName("read_at");
+        });
+
+        b.Entity<OutboxEvent>(e =>
+        {
+            e.ToTable("outbox_event");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.FacilityId).HasColumnName("facility_id");
+            e.Property(x => x.EventKey).HasColumnName("event_key");
+            e.Property(x => x.EventType).HasColumnName("event_type");
+            e.Property(x => x.EntityId).HasColumnName("entity_id");
+            e.Property(x => x.EntityVersion).HasColumnName("entity_version");
+            e.Property(x => x.PayloadJson).HasColumnName("payload_json");
+            e.Property(x => x.State).HasColumnName("state");
+            e.Property(x => x.Attempts).HasColumnName("attempts");
+            e.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        b.Entity<ViewerRevision>(e =>
+        {
+            e.ToTable("viewer_revision");
+            e.HasKey(x => x.AccountId);
+            e.Property(x => x.AccountId).HasColumnName("account_id");
+            e.Property(x => x.Revision).HasColumnName("revision");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+    }
+}

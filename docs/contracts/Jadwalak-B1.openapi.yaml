@@ -1,0 +1,968 @@
+openapi: 3.0.3
+info:
+  title: Jadwalak | B1
+  version: 1.0.0
+  description: Contract proposal for the first local delivery only. Use an isolated
+    database and a development-only delivery adapter. No production host.
+servers:
+- url: /v1
+security:
+- session: []
+paths:
+  /auth/challenges:
+    post:
+      operationId: challenge
+      summary: طلب رمز عبر قناة التحقق المهيأة
+      responses:
+        '200':
+          description: Challenge
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Challenge'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChallengeIn'
+      security: []
+  /auth/verify:
+    post:
+      operationId: verify
+      summary: تحقق مرة واحدة وإصدار جلسة
+      responses:
+        '200':
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Verify'
+      security: []
+  /auth/logout:
+    post:
+      operationId: logout
+      summary: إبطال الجلسة الحالية
+      responses:
+        '204':
+          description: Done
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /me:
+    get:
+      operationId: me
+      summary: هوية الحساب الحالي
+      responses:
+        '200':
+          description: Identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /me/schedule:
+    get:
+      operationId: mySchedule
+      summary: جدولي حسب تاريخ البداية المحلي بحد ٣١ يومًا شاملًا
+      responses:
+        '200':
+          description: Schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Schedule'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+  /me/revision:
+    get:
+      operationId: revision
+      summary: نسخة بيانات المشاهد وحده
+      responses:
+        '200':
+          description: Revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Revision'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /assignments/{id}/swap-candidates:
+    get:
+      operationId: candidates
+      summary: يملك المستدعي التكليف، وتقتصر النتيجة على المرشحين المؤهلين
+      responses:
+        '200':
+          description: Candidates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Candidates'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /swaps:
+    post:
+      operationId: requestSwap
+      summary: إنشاء طلب وحجز الخانتين
+      responses:
+        '200':
+          description: Swap
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swap'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewSwap'
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: listSwaps
+      summary: طلباتي أو صندوق المراجعة ضمن النطاق
+      responses:
+        '200':
+          description: Swaps
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swaps'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: scope
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - mine
+          - review
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 500
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+  /swaps/{id}:
+    get:
+      operationId: getSwap
+      summary: لقطة الطلب والتاريخ بحسب المشاهد
+      responses:
+        '200':
+          description: Swap
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swap'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /swaps/{id}/reply:
+    post:
+      operationId: replySwap
+      summary: ردّ الطرف المحدد وحده
+      responses:
+        '200':
+          description: Swap
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swap'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reply'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /swaps/{id}/decision:
+    post:
+      operationId: decideSwap
+      summary: قرار معتمد مستقل
+      responses:
+        '200':
+          description: Swap
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swap'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /swaps/{id}/cancel:
+    post:
+      operationId: cancelSwap
+      summary: سحب الطالب قبل القرار
+      responses:
+        '200':
+          description: Swap
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Swap'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cancel'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /notifications:
+    get:
+      operationId: alerts
+      summary: صندوق المستخدم الحالي
+      responses:
+        '200':
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alerts'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 500
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+  /notifications/{id}/read:
+    post:
+      operationId: readAlert
+      summary: تثبيت أول فتح
+      responses:
+        '204':
+          description: Done
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /roster:
+    get:
+      operationId: roster
+      summary: تكليفات اليوم المنشورة للمشرف في نطاقه فقط
+      responses:
+        '200':
+          description: Roster
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Roster'
+        default:
+          description: Problem
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+      parameters:
+      - name: date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 120
+        messageAr:
+          type: string
+          minLength: 1
+          maxLength: 500
+        traceId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        currentVersion:
+          type: integer
+          format: int64
+          minimum: 1
+      required:
+      - code
+      - messageAr
+      - traceId
+    ChallengeIn:
+      type: object
+      additionalProperties: false
+      properties:
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{7,14}$
+      required:
+      - phone
+    Challenge:
+      type: object
+      additionalProperties: false
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - challengeId
+      - expiresAt
+    Verify:
+      type: object
+      additionalProperties: false
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      required:
+      - challengeId
+      - code
+    Identity:
+      type: object
+      additionalProperties: false
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        employeeId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          type: string
+          enum:
+          - employee
+          - supervisor
+          - admin
+        zone:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required:
+      - accountId
+      - displayName
+      - role
+      - zone
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        expiresAt:
+          type: string
+          format: date-time
+        identity:
+          $ref: '#/components/schemas/Identity'
+      required:
+      - accessToken
+      - expiresAt
+      - identity
+    Slot:
+      type: object
+      additionalProperties: false
+      properties:
+        assignmentId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        locationId:
+          type: string
+          format: uuid
+        locationName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        workDate:
+          type: string
+          format: date
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        custom:
+          type: boolean
+      required:
+      - assignmentId
+      - version
+      - locationId
+      - locationName
+      - workDate
+      - startAt
+      - endAt
+      - custom
+    Day:
+      type: object
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+          format: date
+        state:
+          type: string
+          enum:
+          - unpublished
+          - working
+          - rest
+          - leave
+          - sick
+          - unassigned
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+      required:
+      - date
+      - state
+      - slots
+    Schedule:
+      type: object
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        serverTime:
+          type: string
+          format: date-time
+        zone:
+          type: string
+          minLength: 1
+          maxLength: 120
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/Day'
+      required:
+      - revision
+      - serverTime
+      - zone
+      - days
+    Candidate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        availability:
+          type: string
+          enum:
+          - 'yes'
+          - unknown
+        slot:
+          $ref: '#/components/schemas/Slot'
+      required:
+      - name
+      - availability
+      - slot
+    Candidates:
+      type: object
+      additionalProperties: false
+      properties:
+        source:
+          $ref: '#/components/schemas/Slot'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Candidate'
+      required:
+      - source
+      - items
+    NewSwap:
+      type: object
+      additionalProperties: false
+      properties:
+        sourceId:
+          type: string
+          format: uuid
+        sourceVersion:
+          type: integer
+          format: int64
+          minimum: 1
+        targetId:
+          type: string
+          format: uuid
+        targetVersion:
+          type: integer
+          format: int64
+          minimum: 1
+        note:
+          type: string
+          minLength: 1
+          maxLength: 300
+      required:
+      - sourceId
+      - sourceVersion
+      - targetId
+      - targetVersion
+    Reply:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        decision:
+          type: string
+          enum:
+          - accept
+          - reject
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+      required:
+      - version
+      - decision
+    Decision:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        decision:
+          type: string
+          enum:
+          - approve
+          - reject
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+      required:
+      - version
+      - decision
+    Cancel:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+      required:
+      - version
+    Step:
+      type: object
+      additionalProperties: false
+      properties:
+        event:
+          type: string
+          enum:
+          - requested
+          - accepted
+          - approved
+          - rejected_peer
+          - rejected_supervisor
+          - cancelled
+          - expired
+          - invalidated
+        at:
+          type: string
+          format: date-time
+      required:
+      - event
+      - at
+    Swap:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+          - pending_counterpart
+          - pending_supervisor
+          - approved
+          - rejected_counterpart
+          - rejected_supervisor
+          - cancelled
+          - expired
+          - invalidated
+        requesterName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        counterpartName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        source:
+          $ref: '#/components/schemas/Slot'
+        target:
+          $ref: '#/components/schemas/Slot'
+        viewerAs:
+          type: string
+          enum:
+          - requester
+          - counterpart
+          - reviewer
+        expiresAt:
+          type: string
+          format: date-time
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/Step'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 300
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 300
+      required:
+      - id
+      - version
+      - status
+      - requesterName
+      - counterpartName
+      - source
+      - target
+      - viewerAs
+      - expiresAt
+      - history
+    Swaps:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Swap'
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required:
+      - items
+    Alert:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          minLength: 1
+          maxLength: 120
+        swapId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - kind
+      - swapId
+      - createdAt
+    Alerts:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alert'
+        nextCursor:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required:
+      - items
+    Revision:
+      type: object
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        serverTime:
+          type: string
+          format: date-time
+      required:
+      - revision
+      - serverTime
+    Empty:
+      type: object
+      additionalProperties: false
+      properties: {}
+    RosterEntry:
+      type: object
+      additionalProperties: false
+      properties:
+        slot:
+          $ref: '#/components/schemas/Slot'
+        employeeId:
+          type: string
+          format: uuid
+        employeeName:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required:
+      - slot
+      - employeeId
+      - employeeName
+    Roster:
+      type: object
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        serverTime:
+          type: string
+          format: date-time
+        date:
+          type: string
+          format: date
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RosterEntry'
+      required:
+      - revision
+      - serverTime
+      - date
+      - items

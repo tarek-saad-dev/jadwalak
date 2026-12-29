@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../state/jadwalak_providers.dart';
 import '../../features/admin/presentation/admin_console_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/b1_live/presentation/b1_live_screen.dart';
 import '../../features/employee/presentation/employee_announcements_screen.dart';
 import '../../features/employee/presentation/employee_leaves_screen.dart';
 import '../../features/employee/presentation/employee_requests_screen.dart';
@@ -21,14 +22,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/supervisor/today',
     redirect: (context, state) {
       final isAuthed = ref.read(sessionProvider).isAuthenticated;
-      final isLoggingIn = state.uri.path == '/login';
-      if (!isAuthed && !isLoggingIn) return '/login';
+      final path = state.uri.path;
+      if (!isAuthed && path != '/login' && path != '/b1-live') return '/login';
       return null;
     },
     routes: [
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/b1-live',
+        builder: (context, state) => const B1LiveScreen(),
       ),
       ShellRoute(
         builder: (context, state, child) => AppShell(

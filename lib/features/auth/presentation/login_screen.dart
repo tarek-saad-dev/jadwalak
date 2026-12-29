@@ -282,6 +282,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                               label: const Text('مدير (شريف)'),
                             ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => context.go('/b1-live'),
+                              icon: const Icon(Icons.dns_rounded, size: 17),
+                              label: const Text('وضع خادم B1 الحقيقي (PostgreSQL)'),
+                            ),
                           ],
                         ),
                       ],

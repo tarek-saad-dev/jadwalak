@@ -50,3 +50,8 @@ app.*.map.json
 # Backend local artifacts
 backend/node_modules/
 backend/data/
+
+# .NET B1 build & dev mailbox artifacts
+backend/**/bin/
+backend/**/obj/
+backend/**/.dev-otp-mailbox.json

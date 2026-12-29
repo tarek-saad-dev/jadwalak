@@ -144,12 +144,8 @@ class JadwalakController extends Notifier<JadwalakSnapshot> {
   }
 
   Future<void> syncFromBackend() async {
-    if (ref.read(sessionProvider).isOffline) return;
-    final remote = await _api.fetchSnapshot();
-    if (remote != null) {
-      ref.read(backendConnectedProvider.notifier).setConnected(true);
-      state = remote;
-    }
+    // Demo mode remains strictly isolated from B1 live API (/b1-live)
+    return;
   }
 
   void _syncMutation(

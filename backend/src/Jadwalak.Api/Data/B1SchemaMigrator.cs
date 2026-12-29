@@ -1,0 +1,284 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Jadwalak.Api.Data;
+
+/// <summary>
+/// Numbered, idempotent PostgreSQL migration runner for B1 (Section 5 & Section 11).
+/// Enforces real PostgreSQL btree_gist exclusion constraints on employee_interval.
+/// </summary>
+public static class B1SchemaMigrator
+{
+    public const string Migration001Id = "0001_b1_initial_schema";
+
+    public static async Task ApplyMigrationsAsync(JadwalakDbContext db, CancellationToken ct = default)
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                id TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            """, ct);
+
+        var applied = await db.Database
+            .SqlQueryRaw<string>("SELECT id AS \"Value\" FROM schema_migrations WHERE id = '0001_b1_initial_schema'")
+            .ToListAsync(ct);
+
+        if (applied.Count > 0) return;
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS facility (
+                id UUID PRIMARY KEY,
+                name TEXT NOT NULL,
+                time_zone TEXT NOT NULL DEFAULT 'Africa/Cairo',
+                lock_tick BIGINT NOT NULL DEFAULT 1
+            );
+
+            CREATE TABLE IF NOT EXISTS policy_version (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                effective_from TIMESTAMPTZ NOT NULL,
+                swap_expiry_hours INT NOT NULL DEFAULT 24,
+                min_rest_hours INT NOT NULL DEFAULT 0,
+                transition_minutes INT NOT NULL DEFAULT 0,
+                approved_by TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS location (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                name TEXT NOT NULL,
+                sort_order INT NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE
+            );
+
+            CREATE TABLE IF NOT EXISTS employee (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                code TEXT NOT NULL UNIQUE,
+                display_name TEXT NOT NULL,
+                primary_location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                swap_availability TEXT NOT NULL CHECK (swap_availability IN ('yes','unknown','no')),
+                is_active BOOLEAN NOT NULL DEFAULT TRUE
+            );
+
+            CREATE TABLE IF NOT EXISTS account (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                employee_id UUID REFERENCES employee(id) ON DELETE RESTRICT,
+                phone_e164 TEXT NOT NULL UNIQUE,
+                display_name TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('employee','supervisor','admin')),
+                is_active BOOLEAN NOT NULL DEFAULT TRUE
+            );
+
+            CREATE TABLE IF NOT EXISTS account_scope (
+                account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                PRIMARY KEY (account_id, location_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS employee_qualification (
+                employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                valid_from TIMESTAMPTZ NOT NULL,
+                valid_to TIMESTAMPTZ,
+                PRIMARY KEY (employee_id, location_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_challenge (
+                id UUID PRIMARY KEY,
+                account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                phone_e164 TEXT NOT NULL,
+                code_hash TEXT NOT NULL,
+                attempts INT NOT NULL DEFAULT 0,
+                expires_at TIMESTAMPTZ NOT NULL,
+                consumed_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS user_session (
+                id UUID PRIMARY KEY,
+                account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at TIMESTAMPTZ NOT NULL,
+                revoked_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS shift_template (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                label TEXT NOT NULL,
+                start_hour INT NOT NULL,
+                start_minute INT NOT NULL,
+                end_hour INT NOT NULL,
+                end_minute INT NOT NULL,
+                end_day_offset INT NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS schedule_period (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                name TEXT NOT NULL,
+                start_date DATE NOT NULL,
+                end_date DATE NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('draft','published','locked')),
+                version BIGINT NOT NULL DEFAULT 1,
+                CHECK (end_date >= start_date)
+            );
+
+            CREATE TABLE IF NOT EXISTS coverage_window (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                start_at TIMESTAMPTZ NOT NULL,
+                end_at TIMESTAMPTZ NOT NULL,
+                required_count INT NOT NULL CHECK (required_count >= 0),
+                is_open BOOLEAN NOT NULL DEFAULT TRUE,
+                CHECK (end_at > start_at)
+            );
+
+            CREATE TABLE IF NOT EXISTS assignment (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                period_id UUID NOT NULL REFERENCES schedule_period(id) ON DELETE RESTRICT,
+                location_id UUID NOT NULL REFERENCES location(id) ON DELETE RESTRICT,
+                template_id UUID REFERENCES shift_template(id) ON DELETE RESTRICT,
+                work_date DATE NOT NULL,
+                start_at TIMESTAMPTZ NOT NULL,
+                end_at TIMESTAMPTZ NOT NULL,
+                is_custom BOOLEAN NOT NULL DEFAULT FALSE,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                origin TEXT NOT NULL DEFAULT 'seed',
+                CHECK (end_at > start_at)
+            );
+            CREATE INDEX IF NOT EXISTS idx_assignment_period_date_loc ON assignment(period_id, work_date, location_id);
+
+            CREATE TABLE IF NOT EXISTS employee_interval (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                kind TEXT NOT NULL CHECK (kind IN ('work','rest','leave','sick')),
+                start_at TIMESTAMPTZ NOT NULL,
+                end_at TIMESTAMPTZ NOT NULL,
+                assignment_id UUID REFERENCES assignment(id) ON DELETE RESTRICT,
+                source TEXT NOT NULL DEFAULT 'seed',
+                superseded_at TIMESTAMPTZ,
+                CONSTRAINT interval_positive CHECK (end_at > start_at),
+                CONSTRAINT work_requires_assignment CHECK ((kind = 'work' AND assignment_id IS NOT NULL) OR (kind <> 'work' AND assignment_id IS NULL)),
+                CONSTRAINT employee_no_overlap EXCLUDE USING gist (
+                    employee_id WITH =,
+                    tstzrange(start_at, end_at, '[)') WITH &&
+                ) WHERE (superseded_at IS NULL),
+                CONSTRAINT slot_no_double_fill EXCLUDE USING gist (
+                    assignment_id WITH =,
+                    tstzrange(start_at, end_at, '[)') WITH &&
+                ) WHERE (superseded_at IS NULL AND assignment_id IS NOT NULL)
+            );
+
+            CREATE TABLE IF NOT EXISTS swap_request (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                requester_employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                counterpart_employee_id UUID NOT NULL REFERENCES employee(id) ON DELETE RESTRICT,
+                source_assignment_id UUID NOT NULL REFERENCES assignment(id) ON DELETE RESTRICT,
+                source_version_snapshot BIGINT NOT NULL,
+                target_assignment_id UUID NOT NULL REFERENCES assignment(id) ON DELETE RESTRICT,
+                target_version_snapshot BIGINT NOT NULL,
+                source_snapshot_json TEXT NOT NULL,
+                target_snapshot_json TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN (
+                    'pending_counterpart','pending_supervisor','approved',
+                    'rejected_counterpart','rejected_supervisor','cancelled','expired','invalidated'
+                )),
+                expires_at TIMESTAMPTZ NOT NULL,
+                version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+                note TEXT,
+                reason TEXT,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_swap_parties_status ON swap_request(requester_employee_id, counterpart_employee_id, status);
+
+            CREATE TABLE IF NOT EXISTS swap_hold (
+                assignment_id UUID PRIMARY KEY REFERENCES assignment(id) ON DELETE RESTRICT,
+                swap_request_id UUID NOT NULL REFERENCES swap_request(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_swap_hold_swap ON swap_hold(swap_request_id);
+
+            CREATE TABLE IF NOT EXISTS request_event (
+                id UUID PRIMARY KEY,
+                swap_request_id UUID NOT NULL REFERENCES swap_request(id) ON DELETE RESTRICT,
+                transition TEXT NOT NULL,
+                actor_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                version BIGINT NOT NULL,
+                reason TEXT,
+                at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS audit_event (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                actor_account_id UUID REFERENCES account(id) ON DELETE RESTRICT,
+                subject_type TEXT NOT NULL,
+                subject_id UUID NOT NULL,
+                action TEXT NOT NULL,
+                before_json TEXT,
+                after_json TEXT,
+                correlation_id TEXT NOT NULL,
+                at TIMESTAMPTZ NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS idempotency_record (
+                account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                key UUID NOT NULL,
+                method TEXT NOT NULL,
+                path TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                status_code INT NOT NULL,
+                response_json TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (account_id, key)
+            );
+
+            CREATE TABLE IF NOT EXISTS notification (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                recipient_account_id UUID NOT NULL REFERENCES account(id) ON DELETE RESTRICT,
+                kind TEXT NOT NULL,
+                swap_id UUID NOT NULL REFERENCES swap_request(id) ON DELETE RESTRICT,
+                created_at TIMESTAMPTZ NOT NULL,
+                read_at TIMESTAMPTZ
+            );
+            CREATE INDEX IF NOT EXISTS idx_notification_recipient ON notification(recipient_account_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS outbox_event (
+                id UUID PRIMARY KEY,
+                facility_id UUID NOT NULL REFERENCES facility(id) ON DELETE RESTRICT,
+                event_key TEXT NOT NULL UNIQUE,
+                event_type TEXT NOT NULL,
+                entity_id UUID NOT NULL,
+                entity_version BIGINT NOT NULL,
+                payload_json TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('pending','delivered','suppressed','failed')),
+                attempts INT NOT NULL DEFAULT 0,
+                next_attempt_at TIMESTAMPTZ NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_outbox_due ON outbox_event(next_attempt_at) WHERE (state = 'pending');
+
+            CREATE TABLE IF NOT EXISTS viewer_revision (
+                account_id UUID PRIMARY KEY REFERENCES account(id) ON DELETE RESTRICT,
+                revision BIGINT NOT NULL DEFAULT 1 CHECK (revision >= 1),
+                updated_at TIMESTAMPTZ NOT NULL
+            );
+
+            INSERT INTO schema_migrations(id) VALUES ('0001_b1_initial_schema');
+            """, ct);
+
+        await tx.CommitAsync(ct);
+    }
+}

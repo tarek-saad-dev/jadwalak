@@ -1,0 +1,506 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+/// Error returned by B1 API matching `Problem` schema in Jadwalak-B1.openapi.yaml.
+class B1ApiException implements Exception {
+  const B1ApiException({
+    required this.statusCode,
+    required this.code,
+    required this.messageAr,
+    this.traceId,
+    this.currentVersion,
+  });
+
+  final int statusCode;
+  final String code;
+  final String messageAr;
+  final String? traceId;
+  final int? currentVersion;
+
+  @override
+  String toString() => '[$statusCode $code] $messageAr';
+}
+
+class B1Identity {
+  const B1Identity({
+    required this.accountId,
+    required this.employeeId,
+    required this.displayName,
+    required this.role,
+    required this.zone,
+  });
+
+  final String accountId;
+  final String? employeeId;
+  final String displayName;
+  final String role;
+  final String zone;
+
+  factory B1Identity.fromJson(Map<String, dynamic> j) => B1Identity(
+        accountId: j['accountId'] as String,
+        employeeId: j['employeeId'] as String?,
+        displayName: j['displayName'] as String,
+        role: j['role'] as String,
+        zone: j['zone'] as String,
+      );
+}
+
+class B1Session {
+  const B1Session({
+    required this.accessToken,
+    required this.expiresAt,
+    required this.identity,
+  });
+
+  final String accessToken;
+  final DateTime expiresAt;
+  final B1Identity identity;
+
+  factory B1Session.fromJson(Map<String, dynamic> j) => B1Session(
+        accessToken: j['accessToken'] as String,
+        expiresAt: DateTime.parse(j['expiresAt'] as String).toLocal(),
+        identity: B1Identity.fromJson(j['identity'] as Map<String, dynamic>),
+      );
+}
+
+class B1Slot {
+  const B1Slot({
+    required this.assignmentId,
+    required this.version,
+    required this.locationId,
+    required this.locationName,
+    required this.workDate,
+    required this.startAt,
+    required this.endAt,
+    required this.custom,
+  });
+
+  final String assignmentId;
+  final int version;
+  final String locationId;
+  final String locationName;
+  final String workDate;
+  final DateTime startAt;
+  final DateTime endAt;
+  final bool custom;
+
+  factory B1Slot.fromJson(Map<String, dynamic> j) => B1Slot(
+        assignmentId: j['assignmentId'] as String,
+        version: (j['version'] as num).toInt(),
+        locationId: j['locationId'] as String,
+        locationName: j['locationName'] as String,
+        workDate: j['workDate'] as String,
+        startAt: DateTime.parse(j['startAt'] as String).toLocal(),
+        endAt: DateTime.parse(j['endAt'] as String).toLocal(),
+        custom: j['custom'] as bool,
+      );
+}
+
+class B1Day {
+  const B1Day({required this.date, required this.state, required this.slots});
+
+  final String date;
+  final String state;
+  final List<B1Slot> slots;
+
+  factory B1Day.fromJson(Map<String, dynamic> j) => B1Day(
+        date: j['date'] as String,
+        state: j['state'] as String,
+        slots: (j['slots'] as List)
+            .map((s) => B1Slot.fromJson(s as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class B1Schedule {
+  const B1Schedule({
+    required this.revision,
+    required this.serverTime,
+    required this.zone,
+    required this.days,
+  });
+
+  final int revision;
+  final DateTime serverTime;
+  final String zone;
+  final List<B1Day> days;
+
+  factory B1Schedule.fromJson(Map<String, dynamic> j) => B1Schedule(
+        revision: (j['revision'] as num).toInt(),
+        serverTime: DateTime.parse(j['serverTime'] as String).toLocal(),
+        zone: j['zone'] as String,
+        days: (j['days'] as List)
+            .map((d) => B1Day.fromJson(d as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class B1Candidate {
+  const B1Candidate({
+    required this.name,
+    required this.availability,
+    required this.slot,
+  });
+
+  final String name;
+  final String availability;
+  final B1Slot slot;
+
+  factory B1Candidate.fromJson(Map<String, dynamic> j) => B1Candidate(
+        name: j['name'] as String,
+        availability: j['availability'] as String,
+        slot: B1Slot.fromJson(j['slot'] as Map<String, dynamic>),
+      );
+}
+
+class B1Swap {
+  const B1Swap({
+    required this.id,
+    required this.version,
+    required this.status,
+    required this.requesterName,
+    required this.counterpartName,
+    required this.source,
+    required this.target,
+    required this.viewerAs,
+    required this.expiresAt,
+    required this.history,
+    this.note,
+    this.reason,
+  });
+
+  final String id;
+  final int version;
+  final String status;
+  final String requesterName;
+  final String counterpartName;
+  final B1Slot source;
+  final B1Slot target;
+  final String viewerAs;
+  final DateTime expiresAt;
+  final List<({String event, DateTime at})> history;
+  final String? note;
+  final String? reason;
+
+  factory B1Swap.fromJson(Map<String, dynamic> j) => B1Swap(
+        id: j['id'] as String,
+        version: (j['version'] as num).toInt(),
+        status: j['status'] as String,
+        requesterName: j['requesterName'] as String,
+        counterpartName: j['counterpartName'] as String,
+        source: B1Slot.fromJson(j['source'] as Map<String, dynamic>),
+        target: B1Slot.fromJson(j['target'] as Map<String, dynamic>),
+        viewerAs: j['viewerAs'] as String,
+        expiresAt: DateTime.parse(j['expiresAt'] as String).toLocal(),
+        history: (j['history'] as List)
+            .map((s) {
+              final m = s as Map<String, dynamic>;
+              return (
+                event: m['event'] as String,
+                at: DateTime.parse(m['at'] as String).toLocal(),
+              );
+            })
+            .toList(),
+        note: j['note'] as String?,
+        reason: j['reason'] as String?,
+      );
+}
+
+class B1Alert {
+  const B1Alert({
+    required this.id,
+    required this.kind,
+    required this.swapId,
+    required this.createdAt,
+    this.readAt,
+  });
+
+  final String id;
+  final String kind;
+  final String swapId;
+  final DateTime createdAt;
+  final DateTime? readAt;
+
+  factory B1Alert.fromJson(Map<String, dynamic> j) => B1Alert(
+        id: j['id'] as String,
+        kind: j['kind'] as String,
+        swapId: j['swapId'] as String,
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+        readAt: j['readAt'] != null
+            ? DateTime.parse(j['readAt'] as String).toLocal()
+            : null,
+      );
+}
+
+class B1RosterEntry {
+  const B1RosterEntry({
+    required this.slot,
+    required this.employeeId,
+    required this.employeeName,
+  });
+
+  final B1Slot slot;
+  final String employeeId;
+  final String employeeName;
+
+  factory B1RosterEntry.fromJson(Map<String, dynamic> j) => B1RosterEntry(
+        slot: B1Slot.fromJson(j['slot'] as Map<String, dynamic>),
+        employeeId: j['employeeId'] as String,
+        employeeName: j['employeeName'] as String,
+      );
+}
+
+/// Strict B1 OpenAPI HTTP client — NEVER falls back silently to mock data.
+class B1ApiClient {
+  B1ApiClient({
+    this.baseUrl = const String.fromEnvironment(
+      'JADWALAK_B1_API_URL',
+      defaultValue: 'http://127.0.0.1:5055/v1',
+    ),
+    http.Client? client,
+  }) : _client = client ?? http.Client();
+
+  final String baseUrl;
+  final http.Client _client;
+
+  static String newUuidV4() {
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final h1 = (now & 0xffffffff).toRadixString(16).padLeft(8, '0');
+    final h2 = ((now >> 16) & 0xffff).toRadixString(16).padLeft(4, '0');
+    final h3 = (0x4000 | ((now >> 8) & 0x0fff)).toRadixString(16).padLeft(4, '0');
+    final h4 = (0x8000 | (now & 0x3fff)).toRadixString(16).padLeft(4, '0');
+    final h5 = ((now * 2654435761) & 0xffffffffffff).toRadixString(16).padLeft(12, '0');
+    return '$h1-$h2-$h3-$h4-$h5';
+  }
+
+  Map<String, String> _headers({String? token, String? idempotencyKey}) => {
+        'content-type': 'application/json',
+        if (token != null) 'authorization': 'Bearer $token',
+        'Idempotency-Key': ?idempotencyKey,
+      };
+
+  dynamic _decodeOrThrow(http.Response res) {
+    if (res.statusCode == 204) return null;
+    Map<String, dynamic>? body;
+    try {
+      body = jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body;
+    }
+
+    throw B1ApiException(
+      statusCode: res.statusCode,
+      code: body?['code'] as String? ?? 'HTTP_${res.statusCode}',
+      messageAr: body?['messageAr'] as String? ??
+          'تعذّر إتمام الطلب (HTTP ${res.statusCode}).',
+      traceId: body?['traceId'] as String?,
+      currentVersion: (body?['currentVersion'] as num?)?.toInt(),
+    );
+  }
+
+  Future<({String challengeId, DateTime expiresAt})> requestChallenge(
+    String phoneE164,
+  ) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/auth/challenges'),
+      headers: _headers(),
+      body: jsonEncode({'phone': phoneE164}),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (
+      challengeId: j['challengeId'] as String,
+      expiresAt: DateTime.parse(j['expiresAt'] as String).toLocal(),
+    );
+  }
+
+  Future<B1Session> verifyChallenge(String challengeId, String code) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/auth/verify'),
+      headers: _headers(),
+      body: jsonEncode({'challengeId': challengeId, 'code': code}),
+    );
+    return B1Session.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<void> logout(String token) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/auth/logout'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: '{}',
+    );
+    _decodeOrThrow(res);
+  }
+
+  Future<B1Identity> getMe(String token) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/me'),
+      headers: _headers(token: token),
+    );
+    return B1Identity.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<int> getRevision(String token) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/me/revision'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['revision'] as num).toInt();
+  }
+
+  Future<B1Schedule> getMySchedule(
+    String token, {
+    required String from,
+    required String to,
+  }) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/me/schedule?from=$from&to=$to'),
+      headers: _headers(token: token),
+    );
+    return B1Schedule.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<({B1Slot source, List<B1Candidate> items})> getSwapCandidates(
+    String token,
+    String assignmentId,
+  ) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/assignments/$assignmentId/swap-candidates'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (
+      source: B1Slot.fromJson(j['source'] as Map<String, dynamic>),
+      items: (j['items'] as List)
+          .map((e) => B1Candidate.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  Future<B1Swap> createSwap(
+    String token, {
+    required String sourceId,
+    required int sourceVersion,
+    required String targetId,
+    required int targetVersion,
+    String? note,
+    String? idempotencyKey,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/swaps'),
+      headers: _headers(
+        token: token,
+        idempotencyKey: idempotencyKey ?? newUuidV4(),
+      ),
+      body: jsonEncode({
+        'sourceId': sourceId,
+        'sourceVersion': sourceVersion,
+        'targetId': targetId,
+        'targetVersion': targetVersion,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      }),
+    );
+    return B1Swap.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<List<B1Swap>> listSwaps(String token, {required String scope}) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/swaps?scope=$scope&limit=50'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List)
+        .map((e) => B1Swap.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<B1Swap> replySwap(
+    String token, {
+    required String swapId,
+    required int version,
+    required String decision,
+    String? reason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/swaps/$swapId/reply'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'version': version,
+        'decision': decision,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+    return B1Swap.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<B1Swap> decideSwap(
+    String token, {
+    required String swapId,
+    required int version,
+    required String decision,
+    String? reason,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/swaps/$swapId/decision'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({
+        'version': version,
+        'decision': decision,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      }),
+    );
+    return B1Swap.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<B1Swap> cancelSwap(
+    String token, {
+    required String swapId,
+    required int version,
+  }) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/swaps/$swapId/cancel'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: jsonEncode({'version': version}),
+    );
+    return B1Swap.fromJson(_decodeOrThrow(res) as Map<String, dynamic>);
+  }
+
+  Future<List<B1Alert>> listNotifications(String token) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/notifications?limit=50'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (j['items'] as List)
+        .map((e) => B1Alert.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> markNotificationRead(String token, String alertId) async {
+    final res = await _client.post(
+      Uri.parse('$baseUrl/notifications/$alertId/read'),
+      headers: _headers(token: token, idempotencyKey: newUuidV4()),
+      body: '{}',
+    );
+    _decodeOrThrow(res);
+  }
+
+  Future<({int revision, List<B1RosterEntry> items})> getRoster(
+    String token, {
+    required String date,
+  }) async {
+    final res = await _client.get(
+      Uri.parse('$baseUrl/roster?date=$date'),
+      headers: _headers(token: token),
+    );
+    final j = _decodeOrThrow(res) as Map<String, dynamic>;
+    return (
+      revision: (j['revision'] as num).toInt(),
+      items: (j['items'] as List)
+          .map((e) => B1RosterEntry.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
