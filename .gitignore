@@ -55,3 +55,9 @@ backend/data/
 backend/**/bin/
 backend/**/obj/
 backend/**/.dev-otp-mailbox.json
+
+# Android Release Signing Secrets (never commit!)
+android/key.properties
+android/*.jks
+android/app/*.jks
+dist/
