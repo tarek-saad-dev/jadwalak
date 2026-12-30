@@ -8,25 +8,25 @@ abstract final class AppTheme {
     final alexandria = GoogleFonts.alexandriaTextTheme(base);
     return alexandria.copyWith(
       headlineLarge: alexandria.headlineLarge?.copyWith(
-        fontSize: 26,
+        fontSize: 22,
         fontWeight: FontWeight.w700,
         color: primary,
         height: 1.3,
       ),
       headlineMedium: alexandria.headlineMedium?.copyWith(
-        fontSize: 21,
+        fontSize: 18,
         fontWeight: FontWeight.w700,
         color: primary,
         height: 1.35,
       ),
       titleLarge: alexandria.titleLarge?.copyWith(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
         color: primary,
         height: 1.35,
       ),
       titleMedium: alexandria.titleMedium?.copyWith(
-        fontSize: 15,
+        fontSize: 14.5,
         fontWeight: FontWeight.w600,
         color: primary,
         height: 1.4,
@@ -35,35 +35,36 @@ abstract final class AppTheme {
         fontSize: 13,
         fontWeight: FontWeight.w600,
         color: primary,
+        height: 1.35,
       ),
       bodyLarge: alexandria.bodyLarge?.copyWith(
-        fontSize: 15,
+        fontSize: 14,
         fontWeight: FontWeight.w400,
         color: primary,
-        height: 1.5,
+        height: 1.55,
       ),
       bodyMedium: alexandria.bodyMedium?.copyWith(
-        fontSize: 13.5,
+        fontSize: 13,
         fontWeight: FontWeight.w400,
         color: primary,
         height: 1.5,
       ),
       bodySmall: alexandria.bodySmall?.copyWith(
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: FontWeight.w400,
         color: secondary,
-        height: 1.4,
+        height: 1.45,
       ),
       labelLarge: alexandria.labelLarge?.copyWith(
-        fontSize: 13.5,
+        fontSize: 13,
         fontWeight: FontWeight.w600,
       ),
       labelMedium: alexandria.labelMedium?.copyWith(
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: FontWeight.w600,
       ),
       labelSmall: alexandria.labelSmall?.copyWith(
-        fontSize: 11,
+        fontSize: 10.5,
         fontWeight: FontWeight.w500,
         color: secondary,
       ),
@@ -147,25 +148,25 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.navyDeep,
           foregroundColor: Colors.white,
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(48, 46),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.navyDeep,
           backgroundColor: Colors.white.withValues(alpha: 0.55),
-          minimumSize: const Size(48, 44),
+          minimumSize: const Size(48, 42),
           side: BorderSide(color: AppColors.navyDeep.withValues(alpha: 0.16)),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: AppColors.lightSurfaceVariant,
         selectedColor: AppColors.turquoiseLight,
-        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         side: BorderSide.none,
       ),
@@ -176,7 +177,7 @@ abstract final class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 11.5,
+            fontSize: selected ? 11 : 10.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? AppColors.navyDeep : AppColors.lightTextSecondary,
           );

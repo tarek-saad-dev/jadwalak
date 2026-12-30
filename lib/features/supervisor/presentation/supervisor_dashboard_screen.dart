@@ -104,16 +104,16 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                               'لوحة التشغيل اللحظية',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 20,
+                                fontSize: 17.5,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 3),
                             Text(
                               '${ArabicFormatters.fullDate(today)} • مراقبة النقاط المائية',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.82),
-                                fontSize: 12.5,
+                                fontSize: 11.5,
                               ),
                             ),
                           ],
@@ -444,16 +444,16 @@ class SupervisorDashboardScreen extends ConsumerWidget {
                           'لوحة التشغيل اللحظية',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 19,
+                            fontSize: 17.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Text(
                           'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف',
                           style: TextStyle(
                             color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: 12.5,
+                            fontSize: 11.5,
                           ),
                         ),
                       ],

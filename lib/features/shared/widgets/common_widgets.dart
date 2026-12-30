@@ -300,7 +300,7 @@ class StatusBadge extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: fg,
-                fontSize: compact ? 11 : 12,
+                fontSize: compact ? 10.5 : 11.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
