@@ -51,6 +51,7 @@ jobs:
           connect_db() {
             export JADWALAK_DB_CONNECTION="Host=127.0.0.1;Database=$1;Username=rehearsal"
           }
+          psql -X -v ON_ERROR_STOP=1 recovery_test -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
           connect_db recovery_test
           ./Jadwalak.Api --migrate
           ./Jadwalak.Api --migrate
