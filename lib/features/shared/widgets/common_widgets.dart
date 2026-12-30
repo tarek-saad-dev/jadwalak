@@ -1,17 +1,16 @@
-import 'dart:math' as math;
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_colors.dart';
 
 enum SemanticTone { neutral, success, warning, danger, info, turquoise }
 
-/// Smooth one-shot fade + gentle upward glide entrance (test-safe with pumpAndSettle).
+/// Subtle, fast entrance transition (test-safe with pumpAndSettle).
 class SmoothEntrance extends StatelessWidget {
   const SmoothEntrance({
     super.key,
     required this.child,
     this.delayMs = 0,
-    this.offsetY = 12,
+    this.offsetY = 8,
   });
 
   final Widget child;
@@ -20,7 +19,7 @@ class SmoothEntrance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final durationMs = (280 + delayMs).clamp(220, 620);
+    final durationMs = (240 + delayMs).clamp(200, 480);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: durationMs),
@@ -37,17 +36,17 @@ class SmoothEntrance extends StatelessWidget {
   }
 }
 
-/// Frosted aquatic glassmorphic card with luminous rim, subtle backdrop blur,
-/// and tactile micro-scale animation when tappable.
+/// Crisp, restrained frosted-glass card with 1px structured border,
+/// consistent 16px corners, subtle depth shadow, and tactile press feedback.
 class GlassCard extends StatefulWidget {
   const GlassCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 20,
+    this.borderRadius = 16,
     this.accentBorderColor,
     this.onTap,
-    this.blurSigma = 12,
+    this.blurSigma = 6,
   });
 
   final Widget child;
@@ -69,35 +68,13 @@ class _GlassCardState extends State<GlassCard> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final radius = BorderRadius.circular(widget.borderRadius);
     final borderColor = widget.accentBorderColor ??
-        (isDark
-            ? AppColors.turquoiseBright.withValues(alpha: 0.22)
-            : Colors.white.withValues(alpha: 0.90));
+        (isDark ? AppColors.darkBorder : AppColors.lightBorder);
 
-    final cardContent = Container(
+    final inner = Container(
       decoration: BoxDecoration(
         borderRadius: radius,
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: isDark
-              ? [
-                  AppColors.darkSurface.withValues(alpha: 0.78),
-                  AppColors.navyDeep.withValues(alpha: 0.62),
-                ]
-              : [
-                  Colors.white.withValues(alpha: 0.86),
-                  const Color(0xFFF3FAFC).withValues(alpha: 0.70),
-                ],
-        ),
-        border: Border.all(color: borderColor, width: 1.15),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? Colors.black : AppColors.navyDeep)
-                .withValues(alpha: isDark ? 0.28 : 0.06),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        color: isDark ? AppColors.darkGlassFill : AppColors.lightGlassFill,
+        border: Border.all(color: borderColor, width: 1),
       ),
       child: widget.onTap != null
           ? Material(
@@ -115,29 +92,42 @@ class _GlassCardState extends State<GlassCard> {
     );
 
     return AnimatedScale(
-      scale: _pressed ? 0.985 : 1.0,
-      duration: const Duration(milliseconds: 120),
+      scale: _pressed ? 0.99 : 1.0,
+      duration: const Duration(milliseconds: 110),
       curve: Curves.easeOut,
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: widget.blurSigma,
-            sigmaY: widget.blurSigma,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            BoxShadow(
+              color: (isDark ? Colors.black : AppColors.navyDeep)
+                  .withValues(alpha: isDark ? 0.24 : 0.045),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: widget.blurSigma,
+              sigmaY: widget.blurSigma,
+            ),
+            child: inner,
           ),
-          child: cardContent,
         ),
       ),
     );
   }
 }
 
-/// Lifeguard & Swimming Pool domain hero banner with subtle layered wave curves.
+/// Restrained operational hero card with crisp 1px rim and subtle pool-lane architectural lines.
 class AquaticWaveBanner extends StatelessWidget {
   const AquaticWaveBanner({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.all(18),
   });
 
   final Widget child;
@@ -145,32 +135,34 @@ class AquaticWaveBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-            colors: [
-              AppColors.navyDeep,
-              AppColors.navyMid,
-              Color(0xFF0C5B6E),
-            ],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.navyDeep.withValues(alpha: 0.24),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
+    final radius = BorderRadius.circular(18);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [AppColors.navyDeep, AppColors.navyMid],
         ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.navyDeep.withValues(alpha: 0.16),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
         child: Stack(
           children: [
             Positioned.fill(
-              child: CustomPaint(painter: _AquaticWavePainter()),
+              child: CustomPaint(painter: _PoolLaneLinesPainter()),
             ),
             Padding(padding: padding, child: child),
           ],
@@ -180,57 +172,30 @@ class AquaticWaveBanner extends StatelessWidget {
   }
 }
 
-class _AquaticWavePainter extends CustomPainter {
+/// Ultra-subtle pool lane divider geometry (4% opacity — architectural, never distracting).
+class _PoolLaneLinesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final wave1 = Paint()
-      ..color = AppColors.turquoiseBright.withValues(alpha: 0.12)
-      ..style = PaintingStyle.fill;
-    final path1 = Path()..moveTo(0, size.height * 0.72);
-    for (double x = 0; x <= size.width; x += 24) {
-      final y = size.height * 0.72 +
-          math.sin((x / size.width) * math.pi * 2.2) * 10;
-      path1.lineTo(x, y);
-    }
-    path1
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(path1, wave1);
-
-    final wave2 = Paint()
-      ..color = Colors.white.withValues(alpha: 0.06)
-      ..style = PaintingStyle.fill;
-    final path2 = Path()..moveTo(0, size.height * 0.84);
-    for (double x = 0; x <= size.width; x += 24) {
-      final y = size.height * 0.84 +
-          math.cos((x / size.width) * math.pi * 2.8) * 8;
-      path2.lineTo(x, y);
-    }
-    path2
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(path2, wave2);
-
-    // Subtle caustic water highlight in top-left corner
-    final glow = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          AppColors.aquaGlow.withValues(alpha: 0.18),
-          Colors.transparent,
-        ],
-      ).createShader(
-        Rect.fromCircle(center: Offset(size.width * 0.12, 12), radius: 110),
-      );
-    canvas.drawCircle(Offset(size.width * 0.12, 12), 110, glow);
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.045)
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(0, size.height * 0.68),
+      Offset(size.width, size.height * 0.68),
+      linePaint,
+    );
+    canvas.drawLine(
+      Offset(0, size.height * 0.84),
+      Offset(size.width, size.height * 0.84),
+      linePaint,
+    );
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Accessible badge that always pairs color with an icon and Arabic label.
+/// Accessible status pill pairing color, crisp border, icon, and concise Arabic label.
 class StatusBadge extends StatelessWidget {
   const StatusBadge({
     super.key,
@@ -267,7 +232,7 @@ class StatusBadge extends StatelessWidget {
       ),
       SemanticTone.turquoise => (
         isDark
-            ? AppColors.turquoiseDark.withValues(alpha: 0.45)
+            ? AppColors.turquoiseDark.withValues(alpha: 0.35)
             : AppColors.turquoiseLight,
         isDark ? AppColors.turquoiseBright : AppColors.turquoiseDark,
       ),
@@ -279,19 +244,19 @@ class StatusBadge extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 11,
-        vertical: compact ? 4 : 5,
+        horizontal: compact ? 8 : 10,
+        vertical: compact ? 3.5 : 4.5,
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: fg.withValues(alpha: 0.20)),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: fg.withValues(alpha: 0.22), width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: compact ? 13 : 15, color: fg),
+            Icon(icon, size: compact ? 13 : 14, color: fg),
             const SizedBox(width: 5),
           ],
           Flexible(
@@ -311,7 +276,7 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
-/// Frosted glass operational KPI metric card with tactile press micro-interaction.
+/// Structured glass KPI metric card with crisp border, clean hierarchy, and tabular numerals.
 class MetricCard extends StatelessWidget {
   const MetricCard({
     super.key,
@@ -345,8 +310,7 @@ class MetricCard extends StatelessWidget {
 
     return GlassCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(16),
-      accentBorderColor: accent.withValues(alpha: isDark ? 0.28 : 0.22),
+      padding: const EdgeInsets.all(15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -354,23 +318,20 @@ class MetricCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      accent.withValues(alpha: isDark ? 0.28 : 0.16),
-                      accent.withValues(alpha: isDark ? 0.12 : 0.06),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
+                  color: accent.withValues(alpha: isDark ? 0.18 : 0.10),
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 20, color: accent),
+                child: Icon(icon, size: 18, color: accent),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   title,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -385,7 +346,7 @@ class MetricCard extends StatelessWidget {
             ),
           ),
           if (subtitle != null) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               subtitle!,
               style: Theme.of(context).textTheme.labelSmall,
@@ -399,7 +360,7 @@ class MetricCard extends StatelessWidget {
   }
 }
 
-/// Section header with optional trailing action.
+/// Clean section header with optional trailing action.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
@@ -435,7 +396,7 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-/// Unified empty, error, loading, and offline glass state view.
+/// Unified empty, error, loading, and offline glass state card.
 class StateNoticeCard extends StatelessWidget {
   const StateNoticeCard({
     super.key,
@@ -468,32 +429,32 @@ class StateNoticeCard extends StatelessWidget {
     };
 
     return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: isDark ? 0.22 : 0.12),
-              shape: BoxShape.circle,
+              color: color.withValues(alpha: isDark ? 0.18 : 0.10),
+              borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon, size: 32, color: color),
+            child: Icon(icon, size: 28, color: color),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Text(
             title,
             style: Theme.of(context).textTheme.titleMedium,
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             message,
             style: Theme.of(context).textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),
           if (actionLabel != null && onAction != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             FilledButton(onPressed: onAction, child: Text(actionLabel!)),
           ],
         ],

@@ -93,120 +93,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
             colors: isDark
-                ? [AppColors.darkBackground, AppColors.navyDeep, const Color(0xFF0A2E3F)]
-                : [AppColors.navyDeep, AppColors.navyMid, const Color(0xFF0C6974)],
+                ? const [AppColors.darkBackground, AppColors.navyDeep]
+                : const [AppColors.navyDeep, AppColors.navyMid],
           ),
         ),
-        child: Stack(
-          children: [
-            // Subtle aquatic ambient orbs behind the frosted glass card
-            Positioned(
-              top: -70,
-              left: -60,
-              child: Container(
-                width: 240,
-                height: 240,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.turquoiseBright.withValues(alpha: 0.28),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -90,
-              right: -70,
-              child: Container(
-                width: 280,
-                height: 280,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.aquaGlow.withValues(alpha: 0.22),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: SmoothEntrance(
-                      offsetY: 18,
-                      child: GlassCard(
-                        borderRadius: 28,
-                        blurSigma: 18,
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: SmoothEntrance(
+                  offsetY: 10,
+                  child: GlassCard(
+                    borderRadius: 18,
+                    blurSigma: 8,
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 56,
-                                  height: 56,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      begin: Alignment.topRight,
-                                      end: Alignment.bottomLeft,
-                                      colors: [AppColors.navyDeep, AppColors.turquoiseDark],
-                                    ),
-                                    borderRadius: BorderRadius.circular(18),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: AppColors.turquoise.withValues(alpha: 0.35),
-                                        blurRadius: 14,
-                                        offset: const Offset(0, 6),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.pool_rounded,
-                                    color: AppColors.turquoiseBright,
-                                    size: 30,
-                                  ),
+                            Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: AppColors.navyDeep,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: AppColors.turquoise.withValues(alpha: 0.35),
                                 ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'جدولك',
-                                        style: Theme.of(context).textTheme.headlineMedium,
-                                      ),
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.waves_rounded,
-                                            size: 14,
-                                            color: AppColors.turquoise,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Expanded(
-                                            child: Text(
-                                              'إدارة وتشغيل فريق الإنقاذ المائي',
-                                              style: Theme.of(context).textTheme.bodySmall,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                              ),
+                              child: const Icon(
+                                Icons.pool_rounded,
+                                color: AppColors.turquoiseBright,
+                                size: 26,
+                              ),
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'جدولك',
+                                    style: Theme.of(context).textTheme.headlineMedium,
+                                  ),
+                                  Text(
+                                    'إدارة فريق الإنقاذ والورديات',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 24),
                         Text(
                           'تسجيل الدخول',
@@ -317,8 +260,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
           ),
-            ),
-          ],
         ),
       ),
     );
