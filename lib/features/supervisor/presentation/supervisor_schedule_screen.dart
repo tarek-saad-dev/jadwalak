@@ -691,7 +691,17 @@ class _SupervisorScheduleScreenState
               onPressed: b1.isOffline || selectedDraft == null
                   ? null
                   : () async {
-                      final picked = await pickXlsxFile();
+                      ({String fileName, String base64})? picked;
+                      try {
+                        picked = await pickXlsxFile();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('اختر ملف XLSX صالحًا بحد أقصى 5 MB.')),
+                          );
+                        }
+                        return;
+                      }
                       if (picked == null) return;
                       final res = await ref
                           .read(b1LiveProvider.notifier)
