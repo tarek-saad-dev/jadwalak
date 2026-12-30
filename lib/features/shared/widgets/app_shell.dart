@@ -182,29 +182,47 @@ class AppShell extends ConsumerWidget {
             ),
           ),
 
-        // Main Body (or Simulated Error State)
+        // Main Body (or Simulated Error State) with Aquatic Ambient Canvas & Smooth Route Cross-Fade
         Expanded(
-          child: session.simulateError
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 420),
-                      child: StateNoticeCard(
-                        icon: Icons.cloud_off_rounded,
-                        title: 'تعذّر التحديث',
-                        message:
-                            'حدث خطأ مؤقت أثناء جلب أحدث نسخة من الجدول. يرجى إعادة المحاولة.',
-                        tone: SemanticTone.danger,
-                        actionLabel: 'إعادة المحاولة',
-                        onAction: () => ref
-                            .read(sessionProvider.notifier)
-                            .toggleErrorSimulation(),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: Theme.of(context).brightness == Brightness.dark
+                    ? const [AppColors.darkBackground, AppColors.darkBackgroundEnd]
+                    : const [AppColors.lightBackground, AppColors.lightBackgroundEnd],
+              ),
+            ),
+            child: session.simulateError
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: StateNoticeCard(
+                          icon: Icons.cloud_off_rounded,
+                          title: 'تعذّر التحديث',
+                          message:
+                              'حدث خطأ مؤقت أثناء جلب أحدث نسخة من الجدول. يرجى إعادة المحاولة.',
+                          tone: SemanticTone.danger,
+                          actionLabel: 'إعادة المحاولة',
+                          onAction: () => ref
+                              .read(sessionProvider.notifier)
+                              .toggleErrorSimulation(),
+                        ),
                       ),
                     ),
+                  )
+                : AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    child: KeyedSubtree(
+                      key: ValueKey(currentRoute),
+                      child: child,
+                    ),
                   ),
-                )
-              : child,
+          ),
         ),
       ],
     );

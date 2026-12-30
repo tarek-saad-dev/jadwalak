@@ -6,6 +6,7 @@ import '../../../core/domain/models.dart';
 import '../../../core/state/b1_live_provider.dart';
 import '../../../core/state/jadwalak_providers.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../shared/widgets/common_widgets.dart';
 
 /// Production-ready Arabic RTL Login screen (Phone + Password via POST /v1/auth/login).
 /// OTP flow remains available in backend for future activation once an SMS/WhatsApp provider is connected.
@@ -92,60 +93,120 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             begin: Alignment.topRight,
             end: Alignment.bottomLeft,
             colors: isDark
-                ? [AppColors.darkBackground, AppColors.navyDeep]
-                : [AppColors.navyDeep, AppColors.navyMid, AppColors.turquoiseDark],
+                ? [AppColors.darkBackground, AppColors.navyDeep, const Color(0xFF0A2E3F)]
+                : [AppColors.navyDeep, AppColors.navyMid, const Color(0xFF0C6974)],
           ),
         ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Card(
-                  elevation: 8,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
+        child: Stack(
+          children: [
+            // Subtle aquatic ambient orbs behind the frosted glass card
+            Positioned(
+              top: -70,
+              left: -60,
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppColors.turquoiseBright.withValues(alpha: 0.28),
+                      Colors.transparent,
+                    ],
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -90,
+              right: -70,
+              child: Container(
+                width: 280,
+                height: 280,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppColors.aquaGlow.withValues(alpha: 0.22),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: SmoothEntrance(
+                      offsetY: 18,
+                      child: GlassCard(
+                        borderRadius: 28,
+                        blurSigma: 18,
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: AppColors.navyDeep,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(
-                                Icons.pool_rounded,
-                                color: AppColors.turquoiseBright,
-                                size: 30,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'جدولك',
-                                    style: Theme.of(context).textTheme.headlineMedium,
+                            Row(
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topRight,
+                                      end: Alignment.bottomLeft,
+                                      colors: [AppColors.navyDeep, AppColors.turquoiseDark],
+                                    ),
+                                    borderRadius: BorderRadius.circular(18),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: AppColors.turquoise.withValues(alpha: 0.35),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 6),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    'نظام تشغيل وجدولة فريق الإنقاذ',
-                                    style: Theme.of(context).textTheme.bodySmall,
+                                  child: const Icon(
+                                    Icons.pool_rounded,
+                                    color: AppColors.turquoiseBright,
+                                    size: 30,
                                   ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'جدولك',
+                                        style: Theme.of(context).textTheme.headlineMedium,
+                                      ),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.waves_rounded,
+                                            size: 14,
+                                            color: AppColors.turquoise,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              'إدارة وتشغيل فريق الإنقاذ المائي',
+                                              style: Theme.of(context).textTheme.bodySmall,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
                         const SizedBox(height: 24),
                         Text(
                           'تسجيل الدخول',
@@ -256,6 +317,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
             ),
           ),
+            ),
+          ],
         ),
       ),
     );

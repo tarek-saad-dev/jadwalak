@@ -75,70 +75,75 @@ class SupervisorDashboardScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Operational Command Banner
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-                colors: [AppColors.navyDeep, AppColors.navyMid],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'لوحة التشغيل اللحظية',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${ArabicFormatters.fullDate(today)} • توقيت القاهرة (Africa/Cairo)',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
+          // Operational Command Banner (Aquatic Lifeguard Wave Hero)
+          SmoothEntrance(
+            child: AquaticWaveBanner(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: const Icon(
+                          Icons.waves_rounded,
+                          color: AppColors.turquoiseBright,
+                          size: 24,
+                        ),
                       ),
-                    ),
-                    StatusBadge(
-                      label: allDeficits.isEmpty
-                          ? 'التغطية مكتملة'
-                          : '${allDeficits.length} نقاط بها عجز',
-                      tone: allDeficits.isEmpty
-                          ? SemanticTone.success
-                          : SemanticTone.danger,
-                      icon: allDeficits.isEmpty
-                          ? Icons.verified_rounded
-                          : Icons.warning_amber_rounded,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  allDeficits.isEmpty
-                      ? 'جميع النقاط الخمس مغطاة بالكامل اليوم دون أي فجوات زمنية.'
-                      : 'يوجد $totalDeficitMinutes دقيقة عجز اليوم — افتح أي فجوة أدناه لاختيار بديل مؤهل بلا تعارض.',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.9),
-                    fontSize: 13.5,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'لوحة التشغيل اللحظية',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${ArabicFormatters.fullDate(today)} • مراقبة النقاط المائية',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.82),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      StatusBadge(
+                        label: allDeficits.isEmpty
+                            ? 'التغطية مكتملة'
+                            : '${allDeficits.length} نقاط بها عجز',
+                        tone: allDeficits.isEmpty
+                            ? SemanticTone.success
+                            : SemanticTone.danger,
+                        icon: allDeficits.isEmpty
+                            ? Icons.verified_rounded
+                            : Icons.warning_amber_rounded,
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Text(
+                    allDeficits.isEmpty
+                        ? 'جميع النقاط الخمس مغطاة بالكامل اليوم دون أي فجوات زمنية.'
+                        : 'يوجد $totalDeficitMinutes دقيقة عجز اليوم — افتح أي فجوة أدناه لاختيار بديل مؤهل بلا تعارض.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
 
@@ -414,55 +419,60 @@ class SupervisorDashboardScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-                colors: [AppColors.navyDeep, AppColors.navyMid],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'لوحة التشغيل اللحظية',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.8),
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ],
+          SmoothEntrance(
+            child: AquaticWaveBanner(
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.waves_rounded,
+                      color: AppColors.turquoiseBright,
+                      size: 24,
+                    ),
                   ),
-                ),
-                StatusBadge(
-                  label: openIncidents.isNotEmpty
-                      ? '${openIncidents.length} حادث عجز نشط'
-                      : pendingTotal > 0
-                          ? '$pendingTotal طلب بانتظار الاعتماد'
-                          : 'التشغيل مستقر',
-                  tone: openIncidents.isNotEmpty
-                      ? SemanticTone.danger
-                      : pendingTotal > 0
-                          ? SemanticTone.warning
-                          : SemanticTone.success,
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'لوحة التشغيل اللحظية',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'تاريخ التشغيل (${b1.rosterDate}) • حاضرون فريدون: $presentUnique من $totalAssignments تكليف',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  StatusBadge(
+                    label: openIncidents.isNotEmpty
+                        ? '${openIncidents.length} حادث عجز نشط'
+                        : pendingTotal > 0
+                            ? '$pendingTotal طلب بانتظار الاعتماد'
+                            : 'التشغيل مستقر',
+                    tone: openIncidents.isNotEmpty
+                        ? SemanticTone.danger
+                        : pendingTotal > 0
+                            ? SemanticTone.warning
+                            : SemanticTone.success,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
