@@ -5,5 +5,5 @@ import 'xlsx_web_helper_stub.dart'
 
 Future<({String fileName, String base64})?> pickXlsxFile() => impl.pickXlsxFile();
 
-void downloadXlsxBytes(Uint8List bytes, String fileName) =>
+Future<bool> downloadXlsxBytes(Uint8List bytes, String fileName) =>
     impl.downloadXlsxBytes(bytes, fileName);
