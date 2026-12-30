@@ -40,13 +40,13 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          git grep -nE 'String.fromEnvironment|127[.]0[.]0[.]1:5055|localhost:5055' -- lib || true
           git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: |
           flutter pub get
           flutter analyze
           flutter test
-          flutter build web --release --dart-define=API_BASE_URL=https://jadwalak.drvotech.com
-          grep -qF https://jadwalak.drvotech.com build/web/main.dart.js
+          flutter build web --release --dart-define=API_BASE_URL=https://jadwalak.drvotech.com/v1 --dart-define=JADWALAK_B1_API_URL=https://jadwalak.drvotech.com/v1
+          grep -qF https://jadwalak.drvotech.com/v1 build/web/main.dart.js
+          if grep -Eq '127[.]0[.]0[.]1:5055|localhost:8088' build/web/main.dart.js; then exit 1; fi
           du -sh build/web
