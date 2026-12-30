@@ -37,7 +37,7 @@ Future<({String fileName, String base64})?> pickXlsxFile() async {
   return completer.future;
 }
 
-void downloadXlsxBytes(Uint8List bytes, String fileName) {
+Future<bool> downloadXlsxBytes(Uint8List bytes, String fileName) async {
   final blob = web.Blob(
     [bytes.toJS].toJS,
     web.BlobPropertyBag(
@@ -50,4 +50,5 @@ void downloadXlsxBytes(Uint8List bytes, String fileName) {
   a.download = fileName;
   a.click();
   web.URL.revokeObjectURL(url);
+  return true;
 }
