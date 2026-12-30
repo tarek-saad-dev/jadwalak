@@ -3,20 +3,24 @@ Description=Jadwalak Workforce Management API (.NET 10 LTS)
 After=network.target postgresql.service
 
 [Service]
-Type=notify
+Type=exec
 WorkingDirectory=/opt/jadwalak/api
-ExecStart=/usr/bin/dotnet /opt/jadwalak/api/Jadwalak.Api.dll --urls http://127.0.0.1:5055
+ExecStart=/opt/jadwalak/api/Jadwalak.Api --urls http://127.0.0.1:5055
 EnvironmentFile=/etc/jadwalak/api.env
 Restart=always
 RestartSec=5
 KillSignal=SIGINT
 SyslogIdentifier=jadwalak-api
-User=www-data
-Group=www-data
+User=jadwalak
+Group=jadwalak
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/opt/jadwalak/api
+ProtectHome=true
+StateDirectory=jadwalak
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/jadwalak
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
