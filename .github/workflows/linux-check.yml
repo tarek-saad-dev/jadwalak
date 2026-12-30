@@ -1,0 +1,52 @@
+name: Jadwalak Linux release checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jadwalak_app
+          POSTGRES_DB: jadwalak_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: --health-cmd "pg_isready -U jadwalak_app -d jadwalak_test" --health-interval 5s --health-timeout 4s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test backend/Jadwalak.sln -c Release
+        env:
+          JADWALAK_DB_CONNECTION: Host=127.0.0.1;Database=jadwalak_test;Username=jadwalak_app
+      - run: |
+          dotnet publish backend/src/Jadwalak.Api/Jadwalak.Api.csproj -r linux-x64 --self-contained true -c Release -o "$RUNNER_TEMP/api"
+          test -x "$RUNNER_TEMP/api/Jadwalak.Api"
+          du -sh "$RUNNER_TEMP/api"
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git grep -nE 'String.fromEnvironment|127[.]0[.]0[.]1:5055|localhost:5055' -- lib || true
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build web --release --dart-define=API_BASE_URL=https://jadwalak.drvotech.com
+          grep -qF https://jadwalak.drvotech.com build/web/main.dart.js
+          du -sh build/web
