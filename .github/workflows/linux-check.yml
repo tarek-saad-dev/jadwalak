@@ -32,6 +32,39 @@ jobs:
           dotnet publish backend/src/Jadwalak.Api/Jadwalak.Api.csproj -r linux-x64 --self-contained true -c Release -o "$RUNNER_TEMP/api"
           test -x "$RUNNER_TEMP/api/Jadwalak.Api"
           du -sh "$RUNNER_TEMP/api"
+      - name: Rehearse migration, backup, restore and boot on ephemeral databases
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: jadwalak_app
+          PGDATABASE: postgres
+          ASPNETCORE_ENVIRONMENT: Production
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/api"
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE rehearsal LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE'
+          for db in clean_test recovery_test verify_test; do createdb -O rehearsal "$db"; done
+          export PGUSER=rehearsal
+          trap 'rm -f "$RUNNER_TEMP"/{before,after}.dump' EXIT
+          pg_dump -Fc clean_test > "$RUNNER_TEMP/before.dump"
+          pg_restore -e -d recovery_test "$RUNNER_TEMP/before.dump"
+          test "$(psql -XAt recovery_test -c "SELECT count(*) FROM pg_tables WHERE schemaname='public'")" = 0
+          connect_db() {
+            export JADWALAK_DB_CONNECTION="Host=127.0.0.1;Database=$1;Username=rehearsal"
+          }
+          connect_db recovery_test
+          ./Jadwalak.Api --migrate
+          ./Jadwalak.Api --migrate
+          pg_dump -Fc recovery_test > "$RUNNER_TEMP/after.dump"
+          pg_restore -e -d verify_test "$RUNNER_TEMP/after.dump"
+          for db in recovery_test verify_test; do
+            test "$(psql -XAt "$db" -c "SELECT string_agg(left(id,4),',' ORDER BY id) FROM schema_migrations")" = 0001,0002,0003,0004,0005,0006
+          done
+          connect_db verify_test
+          ./Jadwalak.Api --urls http://127.0.0.1:5055 &
+          pid=$!
+          trap 'kill "$pid" || true; rm -f "$RUNNER_TEMP"/{before,after}.dump' EXIT
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:5055/health | jq -e '.status=="ok" and .database=="ok"'
+          echo RESTORE_AND_HEALTH_OK
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
