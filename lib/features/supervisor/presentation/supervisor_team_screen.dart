@@ -732,7 +732,18 @@ class _SupervisorTeamScreenState extends ConsumerState<SupervisorTeamScreen> {
                                 .read(b1LiveProvider.notifier)
                                 .downloadExportBytes(exp['id'] as String);
                             if (bytes != null && bytes.isNotEmpty) {
-                              downloadXlsxBytes(bytes, exp['fileName'] as String);
+                              final bool saved;
+                              try {
+                                saved = await downloadXlsxBytes(bytes, exp['fileName'] as String);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('تعذر حفظ ملف Excel.')),
+                                  );
+                                }
+                                return;
+                              }
+                              if (!saved) return;
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(content: Text('بدأ تنزيل ${exp['fileName']} (${bytes.length} بايت).')),
